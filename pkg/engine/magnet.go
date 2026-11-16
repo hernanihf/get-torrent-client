@@ -48,7 +48,7 @@ func (e *Engine) addMagnet(uri, dir string) (*ManagedTorrent, error) {
 		ID:            e.nextID,
 		Meta:          &metainfo.TorrentMeta{InfoHash: m.InfoHash, Name: name},
 		MagnetURI:     uri,
-		State:         StateQueued,
+		State:         StateStopped,
 		DownloadDir:   dir,
 		AddedDate:     time.Now(),
 		stopChan:      make(chan struct{}),
@@ -61,9 +61,12 @@ func (e *Engine) addMagnet(uri, dir string) (*ManagedTorrent, error) {
 		upLimiter:     bandwidth.NewLimiter(),
 		trackers:      m.Trackers,
 		metadata:      metadata.NewAssembler(m.InfoHash),
+		QueuePosition: len(e.torrents),
+		wantsToRun:    false,
 	}
 	e.nextID++
 	e.torrents[m.InfoHash] = t
+	e.reconcileQueueLocked()
 
 	log.Printf("[Engine] Added magnet: %q (info_hash %x, %d trackers)", name, m.InfoHash, len(m.Trackers))
 	return t, nil

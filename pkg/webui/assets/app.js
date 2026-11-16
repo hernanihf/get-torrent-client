@@ -110,13 +110,14 @@
             'id', 'name', 'status', 'totalSize', 'percentDone',
             'rateDownload', 'rateUpload', 'leftUntilDone', 'peersConnected',
             'uploadedEver', 'downloadedEver', 'eta', 'metadataPercentComplete', 'magnetLink',
-            'securityStatus', 'securityThreat'
+            'securityStatus', 'securityThreat', 'queuePosition'
           ]
         }),
         rpcCall('session-get')
       ]);
 
       torrents = torrentData.torrents || [];
+      torrents.sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
       session = sessionData || {};
 
       updateHeaderStats();
@@ -197,7 +198,10 @@
       return `
         <tr data-id="${t.id}">
           <td class="col-name">
-            <div class="torrent-title" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
+            <div class="torrent-title" title="${escapeHtml(t.name)}">
+              <span class="queue-badge" title="Queue #${(t.queuePosition !== undefined ? t.queuePosition + 1 : '-')}">#${(t.queuePosition !== undefined ? t.queuePosition + 1 : '-')}</span>
+              ${escapeHtml(t.name)}
+            </div>
             <div class="torrent-sub">${formatBytes(t.downloadedEver || 0)} of ${formatBytes(t.totalSize)} ${securityBadge(t)}</div>
           </td>
           <td class="col-status">
@@ -219,6 +223,8 @@
           <td class="col-peers">${t.peersConnected || 0}</td>
           <td class="col-eta">${isComplete ? 'Complete' : formatETA(t.eta)}</td>
           <td class="col-actions">
+            <button class="btn btn-sm btn-secondary btn-action-move-up" data-id="${t.id}" title="Move Up">▲</button>
+            <button class="btn btn-sm btn-secondary btn-action-move-down" data-id="${t.id}" title="Move Down">▼</button>
             ${isPaused
               ? `<button class="btn btn-sm btn-secondary btn-action-start" data-id="${t.id}" title="Start">▶️</button>`
               : `<button class="btn btn-sm btn-secondary btn-action-stop" data-id="${t.id}" title="Pause">⏸️</button>`
@@ -274,7 +280,13 @@
       if (!target) return;
       const id = parseInt(target.dataset.id, 10);
 
-      if (target.classList.contains('btn-action-start')) {
+      if (target.classList.contains('btn-action-move-up')) {
+        await rpcCall('queue-move-up', { ids: [id] });
+        await refreshData();
+      } else if (target.classList.contains('btn-action-move-down')) {
+        await rpcCall('queue-move-down', { ids: [id] });
+        await refreshData();
+      } else if (target.classList.contains('btn-action-start')) {
         await rpcCall('torrent-start', { ids: [id] });
         await refreshData();
       } else if (target.classList.contains('btn-action-stop')) {

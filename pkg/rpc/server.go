@@ -258,16 +258,16 @@ var methods = map[string]handlerFunc{
 	"torrent-add":          (*Server).torrentAdd,
 	"torrent-set":          (*Server).torrentSet,
 	"torrent-start":        forEach(func(e *engine.Engine, id int) error { return e.StartTorrent(id) }),
-	"torrent-start-now":    forEach(func(e *engine.Engine, id int) error { return e.StartTorrent(id) }),
+	"torrent-start-now":    forEach(func(e *engine.Engine, id int) error { return e.StartTorrentNow(id) }),
 	"torrent-stop":         forEach(func(e *engine.Engine, id int) error { return e.StopTorrent(id) }),
 	"torrent-verify":       forEach(func(e *engine.Engine, id int) error { return e.VerifyTorrent(id) }),
 	"torrent-reannounce":   forEach(func(e *engine.Engine, id int) error { return e.Reannounce(id) }),
 	"torrent-remove":       (*Server).torrentRemove,
 	"torrent-search":       (*Server).torrentSearch,
-	"queue-move-top":       noQueue,
-	"queue-move-up":        noQueue,
-	"queue-move-down":      noQueue,
-	"queue-move-bottom":    noQueue,
+	"queue-move-top":       (*Server).queueMoveTop,
+	"queue-move-up":        (*Server).queueMoveUp,
+	"queue-move-down":      (*Server).queueMoveDown,
+	"queue-move-bottom":    (*Server).queueMoveBottom,
 	"blocklist-update":     unsupported,
 	"torrent-set-location": unsupported,
 	"torrent-rename-path":  unsupported,
@@ -308,10 +308,60 @@ func forEach(action func(e *engine.Engine, id int) error) handlerFunc {
 	}
 }
 
-// noQueue accepts queue moves: torrents are never queued (all started torrents run).
-func noQueue(s *Server, args map[string]any) (map[string]any, error) {
-	_, err := s.selectTorrents(args)
-	return nil, err
+func (s *Server) queueMoveTop(args map[string]any) (map[string]any, error) {
+	sel, err := s.selectTorrents(args)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int, len(sel.torrents))
+	for i, t := range sel.torrents {
+		ids[i] = t.ID
+	}
+	s.engine.QueueMoveTop(ids)
+	_ = s.engine.SaveState()
+	return nil, nil
+}
+
+func (s *Server) queueMoveBottom(args map[string]any) (map[string]any, error) {
+	sel, err := s.selectTorrents(args)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int, len(sel.torrents))
+	for i, t := range sel.torrents {
+		ids[i] = t.ID
+	}
+	s.engine.QueueMoveBottom(ids)
+	_ = s.engine.SaveState()
+	return nil, nil
+}
+
+func (s *Server) queueMoveUp(args map[string]any) (map[string]any, error) {
+	sel, err := s.selectTorrents(args)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int, len(sel.torrents))
+	for i, t := range sel.torrents {
+		ids[i] = t.ID
+	}
+	s.engine.QueueMoveUp(ids)
+	_ = s.engine.SaveState()
+	return nil, nil
+}
+
+func (s *Server) queueMoveDown(args map[string]any) (map[string]any, error) {
+	sel, err := s.selectTorrents(args)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int, len(sel.torrents))
+	for i, t := range sel.torrents {
+		ids[i] = t.ID
+	}
+	s.engine.QueueMoveDown(ids)
+	_ = s.engine.SaveState()
+	return nil, nil
 }
 
 func unsupported(*Server, map[string]any) (map[string]any, error) {
@@ -397,6 +447,11 @@ func (s *Server) torrentSet(args map[string]any) (map[string]any, error) {
 		})
 		if err != nil {
 			return nil, err
+		}
+	}
+	if v, ok := args["queuePosition"].(float64); ok {
+		for _, t := range sel.torrents {
+			s.engine.SetQueuePosition(t.ID, int(v))
 		}
 	}
 	_ = s.engine.SaveState()

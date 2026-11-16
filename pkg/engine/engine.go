@@ -60,6 +60,10 @@ type ManagedTorrent struct {
 	SecurityStatus    string
 	SecurityThreat    string
 	SecurityScannedAt time.Time
+	QueuePosition     int
+	QueuedSeed        bool
+	wantsToRun        bool
+	bypassQueue       bool
 	activeConns       []*peer.Conn
 	dialing           map[string]bool // peer addresses with an outbound dial in progress
 	stopChan          chan struct{}
@@ -169,6 +173,8 @@ type TorrentStatus struct {
 	SecondsSeeding          int64
 	SecurityStatus          string
 	SecurityThreat          string
+	QueuePosition           int
+	QueuedSeed              bool
 }
 
 func unix(t time.Time) int64 {
@@ -211,6 +217,8 @@ func (t *ManagedTorrent) Status() TorrentStatus {
 		ActivityDate:    unix(t.activityDate),
 		SecurityStatus:  t.SecurityStatus,
 		SecurityThreat:  t.SecurityThreat,
+		QueuePosition:   t.QueuePosition,
+		QueuedSeed:      t.QueuedSeed,
 	}
 	secDown, secSeed := t.secondsDown, t.secondsSeed
 	if !t.stateSince.IsZero() {
@@ -301,6 +309,14 @@ type Engine struct {
 	// start-added-torrents).
 	StartAddedTorrents bool
 
+	// Queue settings (Transmission download-queue-* and seed-queue-*).
+	DownloadQueueEnabled bool
+	DownloadQueueSize    int
+	SeedQueueEnabled     bool
+	SeedQueueSize        int
+	QueueStalledEnabled  bool
+	QueueStalledMinutes  int
+
 	// Session-wide limiters, kept in sync with the settings above by applyLimitsLocked.
 	sessionDown      *bandwidth.Limiter
 	sessionUp        *bandwidth.Limiter
@@ -375,9 +391,15 @@ func NewEngine(downloadDir string, port uint16) *Engine {
 		AltSpeedUp:         50,
 		SeedRatioLimit:     2,
 		IdleSeedingLimit:   30,
-		PEXEnabled:         true,
-		StartAddedTorrents: true,
-		sessionDown:        bandwidth.NewLimiter(),
+		PEXEnabled:           true,
+		StartAddedTorrents:   true,
+		DownloadQueueEnabled: true,
+		DownloadQueueSize:    5,
+		SeedQueueEnabled:     false,
+		SeedQueueSize:        10,
+		QueueStalledEnabled:  true,
+		QueueStalledMinutes:  30,
+		sessionDown:          bandwidth.NewLimiter(),
 		sessionUp:          bandwidth.NewLimiter(),
 		stats:              sessionStats{started: time.Now()},
 		ctx:                ctx,
@@ -442,7 +464,7 @@ func (e *Engine) addMeta(meta *metainfo.TorrentMeta, path, dir string) (*Managed
 		TorrentPath:   path,
 		Storage:       store,
 		PieceManager:  pm,
-		State:         StateQueued,
+		State:         StateStopped,
 		Downloaded:    0,
 		Uploaded:      0,
 		Left:          meta.TotalLength,
@@ -455,9 +477,12 @@ func (e *Engine) addMeta(meta *metainfo.TorrentMeta, path, dir string) (*Managed
 		limits:        defaultTorrentLimits(),
 		downLimiter:   bandwidth.NewLimiter(),
 		upLimiter:     bandwidth.NewLimiter(),
+		QueuePosition: len(e.torrents),
+		wantsToRun:    false,
 	}
 	e.nextID++
 	e.torrents[meta.InfoHash] = t
+	e.reconcileQueueLocked()
 	e.stats.filesAdded.Add(int64(len(meta.Files)))
 
 	log.Printf("[Engine] Added torrent: %q (%d MB, %d pieces)",
@@ -479,8 +504,8 @@ func (e *Engine) GetTorrentByID(id int) *ManagedTorrent {
 	return nil
 }
 
-// StartTorrent begins tracker announcing and peer connections for a given torrent ID. It is the
-// user's start: a torrent that already met its seed ratio gets that limit lifted.
+// StartTorrent begins tracker announcing and peer connections for a given torrent ID,
+// respecting queue limits. It is the user's start: a torrent that already met its seed ratio gets that limit lifted.
 func (e *Engine) StartTorrent(id int) error {
 	t := e.GetTorrentByID(id)
 	if t == nil {
@@ -489,7 +514,31 @@ func (e *Engine) StartTorrent(id int) error {
 	if !t.running() {
 		e.liftReachedRatio(t)
 	}
-	return e.startTorrent(t)
+	t.mu.Lock()
+	t.wantsToRun = true
+	t.bypassQueue = false
+	t.mu.Unlock()
+
+	e.ReconcileQueue()
+	return nil
+}
+
+// StartTorrentNow starts a torrent immediately, bypassing queue limits.
+func (e *Engine) StartTorrentNow(id int) error {
+	t := e.GetTorrentByID(id)
+	if t == nil {
+		return fmt.Errorf("torrent with id %d not found", id)
+	}
+	if !t.running() {
+		e.liftReachedRatio(t)
+	}
+	t.mu.Lock()
+	t.wantsToRun = true
+	t.bypassQueue = true
+	t.mu.Unlock()
+
+	e.ReconcileQueue()
+	return nil
 }
 
 func (t *ManagedTorrent) running() bool {
@@ -501,6 +550,7 @@ func (t *ManagedTorrent) running() bool {
 // startTorrent starts t as it is (restored sessions, finished verifications).
 func (e *Engine) startTorrent(t *ManagedTorrent) error {
 	t.mu.Lock()
+	t.wantsToRun = true
 	if t.State == StateDownloading || t.State == StateSeeding {
 		t.mu.Unlock()
 		return nil // Already running
@@ -541,6 +591,8 @@ func (e *Engine) StopTorrent(id int) error {
 	}
 
 	t.mu.Lock()
+	t.wantsToRun = false
+	t.bypassQueue = false
 	if t.State == StateStopped {
 		t.mu.Unlock()
 		return nil
@@ -571,6 +623,8 @@ func (e *Engine) StopTorrent(id int) error {
 
 	e.sendStopped(t, stopped)
 	log.Printf("[Engine] Stopped torrent: %q (ID: %d)", name, t.ID)
+
+	e.ReconcileQueue()
 	return nil
 }
 
@@ -590,6 +644,7 @@ func (e *Engine) RemoveTorrent(id int, deleteFiles bool) error {
 	e.mu.Lock()
 	delete(e.torrents, meta.InfoHash)
 	e.removed = append(e.removed, removedTorrent{id: t.ID, at: time.Now()})
+	e.reconcileQueueLocked()
 	e.mu.Unlock()
 
 	// 3. Close storage file handles

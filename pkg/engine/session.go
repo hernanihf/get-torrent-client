@@ -396,6 +396,7 @@ func (s *peerSession) handlePiece(msg *peer.Message) {
 			}
 			s.t.mu.Unlock()
 			if justCompleted {
+				s.e.ReconcileQueue()
 				go s.e.ScanTorrent(s.t)
 			}
 		}

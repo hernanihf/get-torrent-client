@@ -63,8 +63,8 @@ func (s *Server) sessionValues() map[string]any {
 		"dht-enabled":                          e.DHTEnabled(),
 		"download-dir":                         downloadDir,
 		"download-dir-free-space":              freeBytes,
-		"download-queue-enabled":               false,
-		"download-queue-size":                  5,
+		"download-queue-enabled":               settings.DownloadQueueEnabled,
+		"download-queue-size":                  settings.DownloadQueueSize,
 		"encryption":                           "tolerated", // closest value: we only speak plaintext, and session-set rejects the others
 		"idle-seeding-limit":                   settings.IdleSeedingLimit,
 		"idle-seeding-limit-enabled":           settings.IdleSeedingLimitEnabled,
@@ -77,8 +77,8 @@ func (s *Server) sessionValues() map[string]any {
 		"peer-port-random-on-start":            false,
 		"pex-enabled":                          settings.PEXEnabled,
 		"port-forwarding-enabled":              false,
-		"queue-stalled-enabled":                false,
-		"queue-stalled-minutes":                30,
+		"queue-stalled-enabled":                settings.QueueStalledEnabled,
+		"queue-stalled-minutes":                settings.QueueStalledMinutes,
 		"rename-partial-files":                 false,
 		"rpc-version":                          RPCVersion,
 		"rpc-version-minimum":                  RPCVersionMinimum,
@@ -92,8 +92,8 @@ func (s *Server) sessionValues() map[string]any {
 		"security-action-on-threat":            settings.SecurityActionOnThreat,
 		"security-clamav-addr":                 settings.SecurityClamAVAddr,
 		"security-enabled":                     settings.SecurityEnabled,
-		"seed-queue-enabled":                   false,
-		"seed-queue-size":                      10,
+		"seed-queue-enabled":                   settings.SeedQueueEnabled,
+		"seed-queue-size":                      settings.SeedQueueSize,
 		"seedRatioLimit":                       settings.SeedRatioLimit,
 		"seedRatioLimited":                     settings.SeedRatioLimited,
 		"session-id":                           sessionID,
@@ -126,6 +126,9 @@ var settableSessionKeys = map[string]bool{
 	"idle-seeding-limit": true, "idle-seeding-limit-enabled": true,
 	"pex-enabled": true, "start-added-torrents": true,
 	"security-enabled": true, "security-clamav-addr": true, "security-action-on-threat": true,
+	"download-queue-enabled": true, "download-queue-size": true,
+	"seed-queue-enabled": true, "seed-queue-size": true,
+	"queue-stalled-enabled": true, "queue-stalled-minutes": true,
 }
 
 // readOnlySessionKeys are session-get keys that clients cannot set; Transmission ignores them.
@@ -239,6 +242,24 @@ func (s *Server) sessionSet(args map[string]any) (map[string]any, error) {
 		}
 		if v, ok := args["security-action-on-threat"].(string); ok {
 			st.SecurityActionOnThreat = v
+		}
+		if v, ok := args["download-queue-enabled"].(bool); ok {
+			st.DownloadQueueEnabled = v
+		}
+		if v, ok := toFloat(args["download-queue-size"]); ok {
+			st.DownloadQueueSize = int(v)
+		}
+		if v, ok := args["seed-queue-enabled"].(bool); ok {
+			st.SeedQueueEnabled = v
+		}
+		if v, ok := toFloat(args["seed-queue-size"]); ok {
+			st.SeedQueueSize = int(v)
+		}
+		if v, ok := args["queue-stalled-enabled"].(bool); ok {
+			st.QueueStalledEnabled = v
+		}
+		if v, ok := toFloat(args["queue-stalled-minutes"]); ok {
+			st.QueueStalledMinutes = int(v)
 		}
 	})
 	_ = s.engine.SaveState()

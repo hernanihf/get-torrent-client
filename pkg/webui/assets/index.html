@@ -163,6 +163,28 @@
         </div>
         <hr class="form-divider-line">
         <div class="form-group">
+          <label>⏳ Download & Seed Queue:</label>
+          <div class="limit-row">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="setting-download-queue-enabled"> Maximum active downloads:
+            </label>
+            <input type="number" id="setting-download-queue-size" min="1" max="100">
+          </div>
+          <div class="limit-row">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="setting-seed-queue-enabled"> Maximum active seeds:
+            </label>
+            <input type="number" id="setting-seed-queue-size" min="1" max="100">
+          </div>
+          <div class="limit-row">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="setting-queue-stalled-enabled"> Ignore stalled torrents after (min):
+            </label>
+            <input type="number" id="setting-queue-stalled-minutes" min="1" max="1440">
+          </div>
+        </div>
+        <hr class="form-divider-line">
+        <div class="form-group">
           <label>🛡️ Security Scanning:</label>
           <div class="limit-row">
             <label class="checkbox-inline">

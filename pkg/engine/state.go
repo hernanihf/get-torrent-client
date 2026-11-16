@@ -30,6 +30,8 @@ type TorrentStateEntry struct {
 	DoneDate       int64          `json:"done_date,omitempty"`
 	SecurityStatus string         `json:"security_status,omitempty"`
 	SecurityThreat string         `json:"security_threat,omitempty"`
+	QueuePosition  int            `json:"queue_position"`
+	QueuedSeed     bool           `json:"queued_seed,omitempty"`
 	Limits         *TorrentLimits `json:"limits,omitempty"`
 	// Per-file selection; absent means every file wanted at normal priority.
 	FilesWanted  []bool `json:"files_wanted,omitempty"`
@@ -59,6 +61,12 @@ type EngineState struct {
 	IdleSeedingOn bool                `json:"idle_seeding_limit_enabled,omitempty"`
 	PEXEnabled    *bool               `json:"pex_enabled,omitempty"`
 	StartAdded    *bool               `json:"start_added_torrents,omitempty"`
+	DownloadQueueEnabled *bool        `json:"download_queue_enabled,omitempty"`
+	DownloadQueueSize    *int         `json:"download_queue_size,omitempty"`
+	SeedQueueEnabled     *bool        `json:"seed_queue_enabled,omitempty"`
+	SeedQueueSize        *int         `json:"seed_queue_size,omitempty"`
+	QueueStalledEnabled  *bool        `json:"queue_stalled_enabled,omitempty"`
+	QueueStalledMinutes  *int         `json:"queue_stalled_minutes,omitempty"`
 	Stats         CumulativeStats     `json:"cumulative_stats"`
 	Torrents      []TorrentStateEntry `json:"torrents"`
 }
@@ -100,6 +108,12 @@ func (e *Engine) SaveState() error {
 		IdleSeedingOn:  e.IdleSeedingLimitEnabled,
 		PEXEnabled:     &e.PEXEnabled,
 		StartAdded:     &e.StartAddedTorrents,
+		DownloadQueueEnabled: &e.DownloadQueueEnabled,
+		DownloadQueueSize:    &e.DownloadQueueSize,
+		SeedQueueEnabled:     &e.SeedQueueEnabled,
+		SeedQueueSize:        &e.SeedQueueSize,
+		QueueStalledEnabled:  &e.QueueStalledEnabled,
+		QueueStalledMinutes:  &e.QueueStalledMinutes,
 		Stats:          cumulative,
 		Torrents:       make([]TorrentStateEntry, 0, len(e.torrents)),
 	}
@@ -130,6 +144,8 @@ func (e *Engine) SaveState() error {
 			DoneDate:       unix(t.DoneDate),
 			SecurityStatus: t.SecurityStatus,
 			SecurityThreat: t.SecurityThreat,
+			QueuePosition:  t.QueuePosition,
+			QueuedSeed:     t.QueuedSeed,
 			Limits:         &limits,
 		}
 		if t.files.valid(len(t.Meta.Files)) {
@@ -243,6 +259,24 @@ func (e *Engine) LoadState() error {
 	if state.StartAdded != nil {
 		e.StartAddedTorrents = *state.StartAdded
 	}
+	if state.DownloadQueueEnabled != nil {
+		e.DownloadQueueEnabled = *state.DownloadQueueEnabled
+	}
+	if state.DownloadQueueSize != nil {
+		e.DownloadQueueSize = *state.DownloadQueueSize
+	}
+	if state.SeedQueueEnabled != nil {
+		e.SeedQueueEnabled = *state.SeedQueueEnabled
+	}
+	if state.SeedQueueSize != nil {
+		e.SeedQueueSize = *state.SeedQueueSize
+	}
+	if state.QueueStalledEnabled != nil {
+		e.QueueStalledEnabled = *state.QueueStalledEnabled
+	}
+	if state.QueueStalledMinutes != nil {
+		e.QueueStalledMinutes = *state.QueueStalledMinutes
+	}
 	e.applyLimitsLocked()
 	e.cumulative = state.Stats
 	e.mu.Unlock()
@@ -283,6 +317,8 @@ func (e *Engine) LoadState() error {
 		}
 		t.SecurityStatus = entry.SecurityStatus
 		t.SecurityThreat = entry.SecurityThreat
+		t.QueuePosition = entry.QueuePosition
+		t.QueuedSeed = entry.QueuedSeed
 		if entry.Limits != nil {
 			t.limits = *entry.Limits
 			t.applyLimits(t.limits)
@@ -316,6 +352,8 @@ func (e *Engine) LoadState() error {
 			t.mu.Unlock()
 		}
 	}
+
+	e.ReconcileQueue()
 
 	log.Printf("[Engine] Loaded state: %d torrents restored from %s", len(state.Torrents), stateFile)
 	return nil
@@ -364,6 +402,13 @@ type Settings struct {
 	SecurityEnabled        bool
 	SecurityClamAVAddr     string
 	SecurityActionOnThreat string
+
+	DownloadQueueEnabled bool
+	DownloadQueueSize    int
+	SeedQueueEnabled     bool
+	SeedQueueSize        int
+	QueueStalledEnabled  bool
+	QueueStalledMinutes  int
 }
 
 // Settings returns a consistent copy of the session settings.
@@ -405,6 +450,13 @@ func (e *Engine) settingsLocked() Settings {
 			}
 			return ""
 		}(),
+
+		DownloadQueueEnabled: e.DownloadQueueEnabled,
+		DownloadQueueSize:    e.DownloadQueueSize,
+		SeedQueueEnabled:     e.SeedQueueEnabled,
+		SeedQueueSize:        e.SeedQueueSize,
+		QueueStalledEnabled:  e.QueueStalledEnabled,
+		QueueStalledMinutes:  e.QueueStalledMinutes,
 	}
 }
 
@@ -422,6 +474,12 @@ func (e *Engine) UpdateSettings(fn func(*Settings)) {
 	e.IdleSeedingLimit, e.IdleSeedingLimitEnabled = st.IdleSeedingLimit, st.IdleSeedingLimitEnabled
 	e.PEXEnabled = st.PEXEnabled
 	e.StartAddedTorrents = st.StartAddedTorrents
+	e.DownloadQueueEnabled = st.DownloadQueueEnabled
+	e.DownloadQueueSize = st.DownloadQueueSize
+	e.SeedQueueEnabled = st.SeedQueueEnabled
+	e.SeedQueueSize = st.SeedQueueSize
+	e.QueueStalledEnabled = st.QueueStalledEnabled
+	e.QueueStalledMinutes = st.QueueStalledMinutes
 	if e.securityScanner != nil {
 		e.securityScanner.UpdateConfig(security.Config{
 			Enabled:        st.SecurityEnabled,
@@ -430,4 +488,5 @@ func (e *Engine) UpdateSettings(fn func(*Settings)) {
 		})
 	}
 	e.applyLimitsLocked()
+	e.reconcileQueueLocked()
 }

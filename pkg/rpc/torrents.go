@@ -17,13 +17,15 @@ import (
 	"github.com/hernanihf/get-torrent-client/pkg/storage"
 )
 
-// Transmission torrent status codes (tr_torrent_activity). We never queue, so the "wait"
-// states (1 check-wait, 3 download-wait, 5 seed-wait) are not used.
+// Transmission torrent status codes (tr_torrent_activity).
 const (
-	statusStopped  = 0
-	statusCheck    = 2
-	statusDownload = 4
-	statusSeed     = 6
+	statusStopped      = 0
+	statusCheckWait    = 1
+	statusCheck        = 2
+	statusDownloadWait = 3
+	statusDownload     = 4
+	statusSeedWait     = 5
+	statusSeed         = 6
 )
 
 // Sentinel values used by Transmission for eta and uploadRatio.
@@ -42,7 +44,25 @@ func statusCode(s engine.TorrentState) int {
 		return statusSeed
 	case engine.StateChecking:
 		return statusCheck
-	default: // stopped, queued (added paused) and error torrents are not running
+	default:
+		return statusStopped
+	}
+}
+
+func statusForTorrent(st engine.TorrentStatus) int {
+	switch st.State {
+	case engine.StateDownloading:
+		return statusDownload
+	case engine.StateSeeding:
+		return statusSeed
+	case engine.StateChecking:
+		return statusCheck
+	case engine.StateQueued:
+		if st.QueuedSeed {
+			return statusSeedWait
+		}
+		return statusDownloadWait
+	default:
 		return statusStopped
 	}
 }
@@ -266,7 +286,7 @@ var torrentFields = map[string]func(c *fieldCtx) any{
 		}
 		return "application/octet-stream"
 	},
-	"queuePosition":      func(c *fieldCtx) any { return c.queuePos },
+	"queuePosition":      func(c *fieldCtx) any { return c.st.QueuePosition },
 	"rateDownload":       func(c *fieldCtx) any { return c.st.RateDownload },
 	"rateUpload":         func(c *fieldCtx) any { return c.st.RateUpload },
 	"recheckProgress":    func(c *fieldCtx) any { return c.st.RecheckProgress },
@@ -280,7 +300,7 @@ var torrentFields = map[string]func(c *fieldCtx) any{
 	"seedRatioMode":      func(c *fieldCtx) any { return c.t.Limits().SeedRatioMode },
 	"sizeWhenDone":       func(c *fieldCtx) any { return c.st.SizeWhenDone },
 	"startDate":          func(c *fieldCtx) any { return c.st.StartDate },
-	"status":             func(c *fieldCtx) any { return statusCode(c.st.State) },
+	"status":             func(c *fieldCtx) any { return statusForTorrent(c.st) },
 	"trackers": func(c *fieldCtx) any {
 		out := make([]map[string]any, 0, len(c.trackerList()))
 		for _, tr := range c.trackerList() {
@@ -493,11 +513,11 @@ func (s *Server) torrentGet(args map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-// queuePositions maps torrent IDs to queue positions, which follow ID order across all torrents.
+// queuePositions maps torrent IDs to their effective queue positions.
 func (s *Server) queuePositions() map[int]int {
 	queuePos := make(map[int]int)
-	for i, t := range sortedByID(s.engine.ListTorrents()) {
-		queuePos[t.ID] = i
+	for _, t := range s.engine.ListTorrents() {
+		queuePos[t.ID] = t.Status().QueuePosition
 	}
 	return queuePos
 }
@@ -511,7 +531,6 @@ var unsupportedTorrentKeys = map[string]string{
 	"labels":            "labels",
 	"location":          "downloadDir",
 	"peer-limit":        "maxConnectedPeers",
-	"queuePosition":     "queuePosition",
 	"trackerList":       "trackerList",
 	"trackerAdd":        "",
 	"trackerRemove":     "",
