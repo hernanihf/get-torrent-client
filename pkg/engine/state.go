@@ -55,20 +55,22 @@ type EngineState struct {
 	AltSpeedUp     int64  `json:"alt_speed_up"`
 	AltSpeedOn     bool   `json:"alt_speed_enabled,omitempty"`
 	// Pointers: absent in older state files, which keep the defaults.
-	SeedRatio     *float64            `json:"seed_ratio_limit,omitempty"`
-	SeedRatioOn   bool                `json:"seed_ratio_limited,omitempty"`
-	IdleSeeding   *int                `json:"idle_seeding_limit,omitempty"`
-	IdleSeedingOn bool                `json:"idle_seeding_limit_enabled,omitempty"`
-	PEXEnabled    *bool               `json:"pex_enabled,omitempty"`
-	StartAdded    *bool               `json:"start_added_torrents,omitempty"`
-	DownloadQueueEnabled *bool        `json:"download_queue_enabled,omitempty"`
-	DownloadQueueSize    *int         `json:"download_queue_size,omitempty"`
-	SeedQueueEnabled     *bool        `json:"seed_queue_enabled,omitempty"`
-	SeedQueueSize        *int         `json:"seed_queue_size,omitempty"`
-	QueueStalledEnabled  *bool        `json:"queue_stalled_enabled,omitempty"`
-	QueueStalledMinutes  *int         `json:"queue_stalled_minutes,omitempty"`
-	Stats         CumulativeStats     `json:"cumulative_stats"`
-	Torrents      []TorrentStateEntry `json:"torrents"`
+	SeedRatio            *float64            `json:"seed_ratio_limit,omitempty"`
+	SeedRatioOn          bool                `json:"seed_ratio_limited,omitempty"`
+	IdleSeeding          *int                `json:"idle_seeding_limit,omitempty"`
+	IdleSeedingOn        bool                `json:"idle_seeding_limit_enabled,omitempty"`
+	PEXEnabled           *bool               `json:"pex_enabled,omitempty"`
+	StartAdded           *bool               `json:"start_added_torrents,omitempty"`
+	DownloadQueueEnabled *bool               `json:"download_queue_enabled,omitempty"`
+	DownloadQueueSize    *int                `json:"download_queue_size,omitempty"`
+	SeedQueueEnabled     *bool               `json:"seed_queue_enabled,omitempty"`
+	SeedQueueSize        *int                `json:"seed_queue_size,omitempty"`
+	QueueStalledEnabled  *bool               `json:"queue_stalled_enabled,omitempty"`
+	QueueStalledMinutes  *int                `json:"queue_stalled_minutes,omitempty"`
+	BlocklistEnabled     *bool               `json:"blocklist_enabled,omitempty"`
+	BlocklistURL         string              `json:"blocklist_url,omitempty"`
+	Stats                CumulativeStats     `json:"cumulative_stats"`
+	Torrents             []TorrentStateEntry `json:"torrents"`
 }
 
 // SaveState serializes the current session and torrent states to state.json.
@@ -94,28 +96,30 @@ func (e *Engine) SaveState() error {
 	}
 
 	state := EngineState{
-		DownloadDir:    e.DownloadDir,
-		SpeedLimitDown: e.SpeedLimitDown,
-		SpeedLimitUp:   e.SpeedLimitUp,
-		SpeedDownOn:    e.SpeedLimitDownEnabled,
-		SpeedUpOn:      e.SpeedLimitUpEnabled,
-		AltSpeedDown:   e.AltSpeedDown,
-		AltSpeedUp:     e.AltSpeedUp,
-		AltSpeedOn:     e.AltSpeedEnabled,
-		SeedRatio:      &e.SeedRatioLimit,
-		SeedRatioOn:    e.SeedRatioLimited,
-		IdleSeeding:    &e.IdleSeedingLimit,
-		IdleSeedingOn:  e.IdleSeedingLimitEnabled,
-		PEXEnabled:     &e.PEXEnabled,
-		StartAdded:     &e.StartAddedTorrents,
+		DownloadDir:          e.DownloadDir,
+		SpeedLimitDown:       e.SpeedLimitDown,
+		SpeedLimitUp:         e.SpeedLimitUp,
+		SpeedDownOn:          e.SpeedLimitDownEnabled,
+		SpeedUpOn:            e.SpeedLimitUpEnabled,
+		AltSpeedDown:         e.AltSpeedDown,
+		AltSpeedUp:           e.AltSpeedUp,
+		AltSpeedOn:           e.AltSpeedEnabled,
+		SeedRatio:            &e.SeedRatioLimit,
+		SeedRatioOn:          e.SeedRatioLimited,
+		IdleSeeding:          &e.IdleSeedingLimit,
+		IdleSeedingOn:        e.IdleSeedingLimitEnabled,
+		PEXEnabled:           &e.PEXEnabled,
+		StartAdded:           &e.StartAddedTorrents,
 		DownloadQueueEnabled: &e.DownloadQueueEnabled,
 		DownloadQueueSize:    &e.DownloadQueueSize,
 		SeedQueueEnabled:     &e.SeedQueueEnabled,
 		SeedQueueSize:        &e.SeedQueueSize,
 		QueueStalledEnabled:  &e.QueueStalledEnabled,
 		QueueStalledMinutes:  &e.QueueStalledMinutes,
-		Stats:          cumulative,
-		Torrents:       make([]TorrentStateEntry, 0, len(e.torrents)),
+		BlocklistEnabled:     &e.blocklistEnabled,
+		BlocklistURL:         e.blocklistURL,
+		Stats:                cumulative,
+		Torrents:             make([]TorrentStateEntry, 0, len(e.torrents)),
 	}
 
 	for _, t := range e.torrents {
@@ -277,9 +281,17 @@ func (e *Engine) LoadState() error {
 	if state.QueueStalledMinutes != nil {
 		e.QueueStalledMinutes = *state.QueueStalledMinutes
 	}
+	if state.BlocklistEnabled != nil {
+		e.blocklistEnabled = *state.BlocklistEnabled
+	}
+	if state.BlocklistURL != "" {
+		e.blocklistURL = state.BlocklistURL
+	}
 	e.applyLimitsLocked()
 	e.cumulative = state.Stats
 	e.mu.Unlock()
+
+	e.loadBlocklist()
 
 	for _, entry := range state.Torrents {
 		var t *ManagedTorrent
@@ -409,6 +421,9 @@ type Settings struct {
 	SeedQueueSize        int
 	QueueStalledEnabled  bool
 	QueueStalledMinutes  int
+
+	BlocklistEnabled bool
+	BlocklistURL     string
 }
 
 // Settings returns a consistent copy of the session settings.
@@ -457,6 +472,8 @@ func (e *Engine) settingsLocked() Settings {
 		SeedQueueSize:        e.SeedQueueSize,
 		QueueStalledEnabled:  e.QueueStalledEnabled,
 		QueueStalledMinutes:  e.QueueStalledMinutes,
+		BlocklistEnabled:     e.blocklistEnabled,
+		BlocklistURL:         e.blocklistURL,
 	}
 }
 
@@ -480,6 +497,8 @@ func (e *Engine) UpdateSettings(fn func(*Settings)) {
 	e.SeedQueueSize = st.SeedQueueSize
 	e.QueueStalledEnabled = st.QueueStalledEnabled
 	e.QueueStalledMinutes = st.QueueStalledMinutes
+	e.blocklistEnabled = st.BlocklistEnabled
+	e.blocklistURL = st.BlocklistURL
 	if e.securityScanner != nil {
 		e.securityScanner.UpdateConfig(security.Config{
 			Enabled:        st.SecurityEnabled,

@@ -372,6 +372,22 @@
       document.getElementById('setting-security-enabled').checked = !!session['security-enabled'];
       document.getElementById('setting-security-clamav-addr').value = session['security-clamav-addr'] || '';
       document.getElementById('setting-security-action').value = session['security-action-on-threat'] || 'pause';
+
+      // Queue settings
+      document.getElementById('setting-download-queue-enabled').checked = !!session['download-queue-enabled'];
+      document.getElementById('setting-download-queue-size').value = session['download-queue-size'] || 5;
+      document.getElementById('setting-seed-queue-enabled').checked = !!session['seed-queue-enabled'];
+      document.getElementById('setting-seed-queue-size').value = session['seed-queue-size'] || 10;
+      document.getElementById('setting-queue-stalled-enabled').checked = !!session['queue-stalled-enabled'];
+      document.getElementById('setting-queue-stalled-minutes').value = session['queue-stalled-minutes'] || 30;
+
+      // Blocklist settings
+      document.getElementById('setting-blocklist-enabled').checked = !!session['blocklist-enabled'];
+      document.getElementById('setting-blocklist-url').value = session['blocklist-url'] || '';
+      const blStatus = document.getElementById('blocklist-status');
+      if (blStatus) {
+        blStatus.textContent = session['blocklist-size'] ? `${session['blocklist-size']} rules active` : '0 rules';
+      }
       openModal('modal-settings');
     });
 
@@ -393,6 +409,20 @@
       }
     });
 
+    const btnUpdateBlocklist = document.getElementById('btn-update-blocklist');
+    if (btnUpdateBlocklist) {
+      btnUpdateBlocklist.addEventListener('click', async () => {
+        const blStatus = document.getElementById('blocklist-status');
+        blStatus.textContent = 'Updating...';
+        try {
+          const res = await rpcCall('blocklist-update');
+          blStatus.textContent = `Updated: ${res['blocklist-size']} rules loaded`;
+        } catch (err) {
+          blStatus.textContent = `Error: ${err.message}`;
+        }
+      });
+    }
+
     document.getElementById('btn-submit-settings').addEventListener('click', async () => {
       const downloadDir = document.getElementById('setting-download-dir').value.trim();
       const downLimit = parseInt(document.getElementById('setting-limit-down').value, 10) * 1024;
@@ -403,6 +433,16 @@
       const securityClamAVAddr = document.getElementById('setting-security-clamav-addr').value.trim();
       const securityAction = document.getElementById('setting-security-action').value;
 
+      const dlQueueEnabled = document.getElementById('setting-download-queue-enabled').checked;
+      const dlQueueSize = parseInt(document.getElementById('setting-download-queue-size').value, 10) || 5;
+      const seedQueueEnabled = document.getElementById('setting-seed-queue-enabled').checked;
+      const seedQueueSize = parseInt(document.getElementById('setting-seed-queue-size').value, 10) || 10;
+      const queueStalledEnabled = document.getElementById('setting-queue-stalled-enabled').checked;
+      const queueStalledMinutes = parseInt(document.getElementById('setting-queue-stalled-minutes').value, 10) || 30;
+
+      const blocklistEnabled = document.getElementById('setting-blocklist-enabled').checked;
+      const blocklistURL = document.getElementById('setting-blocklist-url').value.trim();
+
       try {
         await rpcCall('session-set', {
           'download-dir': downloadDir,
@@ -412,7 +452,15 @@
           'speed-limit-up-enabled': upEnabled,
           'security-enabled': securityEnabled,
           'security-clamav-addr': securityClamAVAddr,
-          'security-action-on-threat': securityAction
+          'security-action-on-threat': securityAction,
+          'download-queue-enabled': dlQueueEnabled,
+          'download-queue-size': dlQueueSize,
+          'seed-queue-enabled': seedQueueEnabled,
+          'seed-queue-size': seedQueueSize,
+          'queue-stalled-enabled': queueStalledEnabled,
+          'queue-stalled-minutes': queueStalledMinutes,
+          'blocklist-enabled': blocklistEnabled,
+          'blocklist-url': blocklistURL
         });
         closeModal('modal-settings');
         await refreshData();

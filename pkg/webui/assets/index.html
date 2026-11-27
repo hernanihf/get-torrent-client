@@ -204,6 +204,23 @@
             </select>
           </div>
         </div>
+        <hr class="form-divider-line">
+        <div class="form-group">
+          <label>🚫 IP Blocklist:</label>
+          <div class="limit-row">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="setting-blocklist-enabled"> Enable IP Blocklist
+            </label>
+          </div>
+          <div class="limit-row">
+            <label for="setting-blocklist-url">Blocklist URL:</label>
+            <input type="text" id="setting-blocklist-url" placeholder="http://example.com/blocklist.gz" style="flex:1;">
+          </div>
+          <div class="limit-row" style="margin-top: 5px;">
+            <button id="btn-update-blocklist" type="button" class="btn btn-secondary btn-sm">Update Blocklist</button>
+            <span id="blocklist-status" style="margin-left: 10px; font-size: 0.85em; color: #888;"></span>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-close="modal-settings">Cancel</button>

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hernanihf/get-torrent-client/pkg/bandwidth"
+	"github.com/hernanihf/get-torrent-client/pkg/blocklist"
 	"github.com/hernanihf/get-torrent-client/pkg/dht"
 	"github.com/hernanihf/get-torrent-client/pkg/metadata"
 	"github.com/hernanihf/get-torrent-client/pkg/metainfo"
@@ -317,6 +318,11 @@ type Engine struct {
 	QueueStalledEnabled  bool
 	QueueStalledMinutes  int
 
+	// IP blocklist settings
+	blocklistURL     string
+	blocklistEnabled bool
+	blocklist        *blocklist.Blocklist
+
 	// Session-wide limiters, kept in sync with the settings above by applyLimitsLocked.
 	sessionDown      *bandwidth.Limiter
 	sessionUp        *bandwidth.Limiter
@@ -385,12 +391,12 @@ func NewEngine(downloadDir string, port uint16) *Engine {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Engine{
-		announceKey:        binary.BigEndian.Uint32(key[:]),
-		timing:             defaultTiming(),
-		AltSpeedDown:       50,
-		AltSpeedUp:         50,
-		SeedRatioLimit:     2,
-		IdleSeedingLimit:   30,
+		announceKey:          binary.BigEndian.Uint32(key[:]),
+		timing:               defaultTiming(),
+		AltSpeedDown:         50,
+		AltSpeedUp:           50,
+		SeedRatioLimit:       2,
+		IdleSeedingLimit:     30,
 		PEXEnabled:           true,
 		StartAddedTorrents:   true,
 		DownloadQueueEnabled: true,
@@ -400,19 +406,20 @@ func NewEngine(downloadDir string, port uint16) *Engine {
 		QueueStalledEnabled:  true,
 		QueueStalledMinutes:  30,
 		sessionDown:          bandwidth.NewLimiter(),
-		sessionUp:          bandwidth.NewLimiter(),
-		stats:              sessionStats{started: time.Now()},
-		ctx:                ctx,
-		cancel:             cancel,
-		PeerID:             peerID,
-		Port:               port,
-		DownloadDir:        downloadDir,
-		ConfigDir:          "./config",
-		torrents:           make(map[[20]byte]*ManagedTorrent),
-		nextID:             1,
-		listenerStopChan:   make(chan struct{}),
-		verifySem:          make(chan struct{}, 1),
-		securityScanner:    security.NewScanner(security.DefaultConfig()),
+		sessionUp:            bandwidth.NewLimiter(),
+		stats:                sessionStats{started: time.Now()},
+		ctx:                  ctx,
+		cancel:               cancel,
+		PeerID:               peerID,
+		Port:                 port,
+		DownloadDir:          downloadDir,
+		ConfigDir:            "./config",
+		torrents:             make(map[[20]byte]*ManagedTorrent),
+		nextID:               1,
+		listenerStopChan:     make(chan struct{}),
+		verifySem:            make(chan struct{}, 1),
+		securityScanner:      security.NewScanner(security.DefaultConfig()),
+		blocklist:            blocklist.New(),
 	}
 }
 
@@ -727,6 +734,9 @@ func (t *ManagedTorrent) endDial(addr string) {
 
 // connectPeer dials one peer and runs its session until it disconnects.
 func (e *Engine) connectPeer(t *ManagedTorrent, p tracker.Peer, source PeerSource) {
+	if e.IsIPBlocked(p.IP) {
+		return
+	}
 	meta, _, _ := t.components()
 	conn, err := peer.Dial(p, meta.InfoHash, e.PeerID, 8*time.Second)
 	if err != nil {

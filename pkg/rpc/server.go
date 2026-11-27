@@ -268,7 +268,7 @@ var methods = map[string]handlerFunc{
 	"queue-move-up":        (*Server).queueMoveUp,
 	"queue-move-down":      (*Server).queueMoveDown,
 	"queue-move-bottom":    (*Server).queueMoveBottom,
-	"blocklist-update":     unsupported,
+	"blocklist-update":     (*Server).blocklistUpdate,
 	"torrent-set-location": unsupported,
 	"torrent-rename-path":  unsupported,
 	"group-get":            unsupported,
@@ -334,6 +334,17 @@ func (s *Server) queueMoveBottom(args map[string]any) (map[string]any, error) {
 	s.engine.QueueMoveBottom(ids)
 	_ = s.engine.SaveState()
 	return nil, nil
+}
+
+func (s *Server) blocklistUpdate(map[string]any) (map[string]any, error) {
+	count, err := s.engine.UpdateBlocklist()
+	if err != nil {
+		return nil, err
+	}
+	_ = s.engine.SaveState()
+	return map[string]any{
+		"blocklist-size": count,
+	}, nil
 }
 
 func (s *Server) queueMoveUp(args map[string]any) (map[string]any, error) {

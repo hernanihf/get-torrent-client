@@ -93,6 +93,14 @@ func (e *Engine) listenLoop() {
 }
 
 func (e *Engine) handleInboundConn(netConn net.Conn) {
+	// Blocklist check on inbound connection
+	if tcpAddr, ok := netConn.RemoteAddr().(*net.TCPAddr); ok {
+		if e.IsIPBlocked(tcpAddr.IP) {
+			log.Printf("[Engine] Inbound connection rejected: %s is blocked by blocklist", tcpAddr.IP.String())
+			_ = netConn.Close()
+			return
+		}
+	}
 	validate := func(infoHash [20]byte) bool {
 		e.mu.RLock()
 		t, exists := e.torrents[infoHash]

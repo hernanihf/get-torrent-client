@@ -54,9 +54,9 @@ func (s *Server) sessionValues() map[string]any {
 		"alt-speed-time-enabled":               false,
 		"alt-speed-time-end":                   1020,
 		"alt-speed-up":                         settings.AltSpeedUp,
-		"blocklist-enabled":                    false,
-		"blocklist-size":                       0,
-		"blocklist-url":                        "",
+		"blocklist-enabled":                    settings.BlocklistEnabled,
+		"blocklist-size":                       e.BlocklistSize(),
+		"blocklist-url":                        settings.BlocklistURL,
 		"cache-size-mb":                        4,
 		"config-dir":                           configDir,
 		"default-trackers":                     "",
@@ -129,6 +129,7 @@ var settableSessionKeys = map[string]bool{
 	"download-queue-enabled": true, "download-queue-size": true,
 	"seed-queue-enabled": true, "seed-queue-size": true,
 	"queue-stalled-enabled": true, "queue-stalled-minutes": true,
+	"blocklist-enabled": true, "blocklist-url": true,
 }
 
 // readOnlySessionKeys are session-get keys that clients cannot set; Transmission ignores them.
@@ -260,6 +261,12 @@ func (s *Server) sessionSet(args map[string]any) (map[string]any, error) {
 		}
 		if v, ok := toFloat(args["queue-stalled-minutes"]); ok {
 			st.QueueStalledMinutes = int(v)
+		}
+		if v, ok := args["blocklist-enabled"].(bool); ok {
+			st.BlocklistEnabled = v
+		}
+		if v, ok := args["blocklist-url"].(string); ok {
+			st.BlocklistURL = v
 		}
 	})
 	_ = s.engine.SaveState()
