@@ -388,6 +388,12 @@
       if (blStatus) {
         blStatus.textContent = session['blocklist-size'] ? `${session['blocklist-size']} rules active` : '0 rules';
       }
+
+      // Encryption setting
+      const encSelect = document.getElementById('setting-encryption');
+      if (encSelect) {
+        encSelect.value = session['encryption'] || 'tolerated';
+      }
       openModal('modal-settings');
     });
 
@@ -442,6 +448,7 @@
 
       const blocklistEnabled = document.getElementById('setting-blocklist-enabled').checked;
       const blocklistURL = document.getElementById('setting-blocklist-url').value.trim();
+      const encryption = document.getElementById('setting-encryption') ? document.getElementById('setting-encryption').value : 'tolerated';
 
       try {
         await rpcCall('session-set', {
@@ -460,7 +467,8 @@
           'queue-stalled-enabled': queueStalledEnabled,
           'queue-stalled-minutes': queueStalledMinutes,
           'blocklist-enabled': blocklistEnabled,
-          'blocklist-url': blocklistURL
+          'blocklist-url': blocklistURL,
+          'encryption': encryption
         });
         closeModal('modal-settings');
         await refreshData();

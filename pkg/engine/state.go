@@ -69,6 +69,7 @@ type EngineState struct {
 	QueueStalledMinutes  *int                `json:"queue_stalled_minutes,omitempty"`
 	BlocklistEnabled     *bool               `json:"blocklist_enabled,omitempty"`
 	BlocklistURL         string              `json:"blocklist_url,omitempty"`
+	Encryption           string              `json:"encryption,omitempty"`
 	Stats                CumulativeStats     `json:"cumulative_stats"`
 	Torrents             []TorrentStateEntry `json:"torrents"`
 }
@@ -118,6 +119,7 @@ func (e *Engine) SaveState() error {
 		QueueStalledMinutes:  &e.QueueStalledMinutes,
 		BlocklistEnabled:     &e.blocklistEnabled,
 		BlocklistURL:         e.blocklistURL,
+		Encryption:           e.Encryption,
 		Stats:                cumulative,
 		Torrents:             make([]TorrentStateEntry, 0, len(e.torrents)),
 	}
@@ -287,6 +289,9 @@ func (e *Engine) LoadState() error {
 	if state.BlocklistURL != "" {
 		e.blocklistURL = state.BlocklistURL
 	}
+	if state.Encryption != "" {
+		e.Encryption = state.Encryption
+	}
 	e.applyLimitsLocked()
 	e.cumulative = state.Stats
 	e.mu.Unlock()
@@ -424,6 +429,7 @@ type Settings struct {
 
 	BlocklistEnabled bool
 	BlocklistURL     string
+	Encryption       string
 }
 
 // Settings returns a consistent copy of the session settings.
@@ -474,6 +480,7 @@ func (e *Engine) settingsLocked() Settings {
 		QueueStalledMinutes:  e.QueueStalledMinutes,
 		BlocklistEnabled:     e.blocklistEnabled,
 		BlocklistURL:         e.blocklistURL,
+		Encryption:           e.Encryption,
 	}
 }
 
@@ -499,6 +506,9 @@ func (e *Engine) UpdateSettings(fn func(*Settings)) {
 	e.QueueStalledMinutes = st.QueueStalledMinutes
 	e.blocklistEnabled = st.BlocklistEnabled
 	e.blocklistURL = st.BlocklistURL
+	if st.Encryption != "" {
+		e.Encryption = st.Encryption
+	}
 	if e.securityScanner != nil {
 		e.securityScanner.UpdateConfig(security.Config{
 			Enabled:        st.SecurityEnabled,

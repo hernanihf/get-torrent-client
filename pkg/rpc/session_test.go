@@ -8,12 +8,21 @@ import (
 func TestSessionSetRejectsUnsupportedChanges(t *testing.T) {
 	env := newEnv(t, Options{})
 
-	r := env.call(t, "session-set", map[string]any{"lpd-enabled": true, "encryption": "required", "speed-limit-down": 77})
-	if r.Result == "success" || !strings.Contains(r.Result, "encryption, lpd-enabled") {
+	r := env.call(t, "session-set", map[string]any{"lpd-enabled": true, "speed-limit-down": 77})
+	if r.Result == "success" || !strings.Contains(r.Result, "lpd-enabled") {
 		t.Errorf("expected the unsupported keys to be named, got %q", r.Result)
 	}
 	if env.eng.Settings().SpeedLimitDown == 77 {
 		t.Errorf("nothing may be applied when a key is rejected")
+	}
+
+	// Setting encryption now works
+	resEnc := env.call(t, "session-set", map[string]any{"encryption": "required"})
+	if resEnc.Result != "success" {
+		t.Errorf("expected encryption setting to succeed, got %q", resEnc.Result)
+	}
+	if env.eng.Settings().Encryption != "required" {
+		t.Errorf("expected encryption=required, got %q", env.eng.Settings().Encryption)
 	}
 
 	// Echoing the reported values (a GUI saving its whole preferences dialog) is fine, as are

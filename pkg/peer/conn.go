@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hernanihf/get-torrent-client/pkg/mse"
 	"github.com/hernanihf/get-torrent-client/pkg/tracker"
 )
 
@@ -46,6 +47,11 @@ type Conn struct {
 
 // Dial connects to a remote peer, executes the BitTorrent handshake, and receives the peer's bitfield.
 func Dial(p tracker.Peer, infoHash, peerID [20]byte, timeout time.Duration) (*Conn, error) {
+	return DialEncrypted(p, infoHash, peerID, timeout, mse.EncryptionTolerated)
+}
+
+// DialEncrypted connects to a remote peer with the given encryption preference (BEP 0008).
+func DialEncrypted(p tracker.Peer, infoHash, peerID [20]byte, timeout time.Duration, encMode mse.EncryptionMode) (*Conn, error) {
 	addr := p.String()
 	netConn, err := net.DialTimeout("tcp", addr, timeout)
 	if err != nil {
@@ -55,36 +61,65 @@ func Dial(p tracker.Peer, infoHash, peerID [20]byte, timeout time.Duration) (*Co
 	// Set deadline for initial handshake
 	_ = netConn.SetDeadline(time.Now().Add(timeout))
 
-	// Send our handshake
 	hs := NewHandshake(infoHash, peerID)
-	if _, err := netConn.Write(hs.Serialize()); err != nil {
-		netConn.Close()
-		return nil, fmt.Errorf("sending handshake: %w", err)
+	hsBytes := hs.Serialize()
+
+	var connToUse net.Conn = netConn
+
+	if encMode == mse.EncryptionRequired || encMode == mse.EncryptionPreferred {
+		// Attempt MSE handshake with initial payload = handshake bytes
+		encConn, _, err := mse.HandshakeInitiator(netConn, infoHash, encMode, hsBytes)
+		if err != nil {
+			if encMode == mse.EncryptionRequired {
+				netConn.Close()
+				return nil, fmt.Errorf("MSE handshake required but failed: %w", err)
+			}
+			// If preferred and MSE failed, reconnect plaintext
+			netConn.Close()
+			netConn, err = net.DialTimeout("tcp", addr, timeout)
+			if err != nil {
+				return nil, fmt.Errorf("dialing peer %s for plaintext fallback: %w", addr, err)
+			}
+			_ = netConn.SetDeadline(time.Now().Add(timeout))
+			if _, err := netConn.Write(hsBytes); err != nil {
+				netConn.Close()
+				return nil, fmt.Errorf("sending handshake: %w", err)
+			}
+			connToUse = netConn
+		} else {
+			connToUse = encConn
+		}
+	} else {
+		// Plaintext preferred / tolerated
+		if _, err := netConn.Write(hsBytes); err != nil {
+			netConn.Close()
+			return nil, fmt.Errorf("sending handshake: %w", err)
+		}
 	}
 
 	// Read peer's handshake
-	remoteHS, err := ReadHandshake(netConn)
+	remoteHS, err := ReadHandshake(connToUse)
 	if err != nil {
-		netConn.Close()
+		connToUse.Close()
 		return nil, fmt.Errorf("reading remote handshake: %w", err)
 	}
 
 	if !bytes.Equal(remoteHS.InfoHash[:], infoHash[:]) {
-		netConn.Close()
+		connToUse.Close()
 		return nil, fmt.Errorf("%w: expected %x, got %x", ErrInfoHashMismatch, infoHash, remoteHS.InfoHash)
 	}
 
 	// Peer sources such as the DHT can hand back our own address.
 	if remoteHS.PeerID == peerID {
-		netConn.Close()
+		connToUse.Close()
 		return nil, ErrSelfConnection
 	}
 
 	// Reset deadline for normal message exchange
-	_ = netConn.SetDeadline(time.Time{})
+	_ = connToUse.SetDeadline(time.Time{})
 
 	c := &Conn{
-		Conn:         netConn,
+		Conn:         connToUse,
 		Choked:       true, // Peer starts out choking us
 		Interested:   false,
 		AmChoking:    true, // We start out choking the peer
@@ -100,7 +135,7 @@ func Dial(p tracker.Peer, infoHash, peerID [20]byte, timeout time.Duration) (*Co
 
 	// Read initial bitfield if peer sends one immediately
 	if err := c.initBitfield(); err != nil {
-		netConn.Close()
+		connToUse.Close()
 		return nil, fmt.Errorf("initializing bitfield: %w", err)
 	}
 
@@ -110,13 +145,38 @@ func Dial(p tracker.Peer, infoHash, peerID [20]byte, timeout time.Duration) (*Co
 // AcceptHandshake receives an incoming connection, parses the handshake, validates it,
 // sends a reciprocal handshake, and returns an initialized *Conn.
 func AcceptHandshake(netConn net.Conn, ourPeerID [20]byte, timeout time.Duration, validate func(infoHash [20]byte) bool) (*Conn, error) {
+	return AcceptHandshakeEncrypted(netConn, ourPeerID, timeout, validate, nil, mse.EncryptionTolerated)
+}
+
+// AcceptHandshakeEncrypted handles incoming connections supporting both MSE/PE and plaintext.
+func AcceptHandshakeEncrypted(
+	netConn net.Conn,
+	ourPeerID [20]byte,
+	timeout time.Duration,
+	validate func(infoHash [20]byte) bool,
+	findHash func(req23 [20]byte, sBytes []byte) (*[20]byte, error),
+	mode mse.EncryptionMode,
+) (*Conn, error) {
 	if timeout > 0 {
 		_ = netConn.SetDeadline(time.Now().Add(timeout))
 	}
 
-	remoteHS, err := ReadHandshake(netConn)
+	connToUse, _, initialPayload, isMSE, err := mse.HandshakeReceiver(netConn, findHash, mode)
 	if err != nil {
-		return nil, fmt.Errorf("reading handshake: %w", err)
+		return nil, fmt.Errorf("inbound handshake negotiation: %w", err)
+	}
+
+	var remoteHS *Handshake
+	if isMSE && len(initialPayload) >= handshakeLength {
+		remoteHS, err = ReadHandshake(bytes.NewReader(initialPayload))
+		if err != nil {
+			return nil, fmt.Errorf("reading remote handshake from MSE initial payload: %w", err)
+		}
+	} else {
+		remoteHS, err = ReadHandshake(connToUse)
+		if err != nil {
+			return nil, fmt.Errorf("reading remote handshake: %w", err)
+		}
 	}
 
 	if remoteHS.PeerID == ourPeerID {
@@ -129,12 +189,12 @@ func AcceptHandshake(netConn net.Conn, ourPeerID [20]byte, timeout time.Duration
 
 	// Send reciprocal handshake
 	hs := NewHandshake(remoteHS.InfoHash, ourPeerID)
-	if _, err := netConn.Write(hs.Serialize()); err != nil {
+	if _, err := connToUse.Write(hs.Serialize()); err != nil {
 		return nil, fmt.Errorf("sending handshake: %w", err)
 	}
 
 	// Reset deadline for normal message exchange
-	_ = netConn.SetDeadline(time.Time{})
+	_ = connToUse.SetDeadline(time.Time{})
 
 	var remotePeer tracker.Peer
 	if tcpAddr, ok := netConn.RemoteAddr().(*net.TCPAddr); ok {
@@ -155,7 +215,7 @@ func AcceptHandshake(netConn net.Conn, ourPeerID [20]byte, timeout time.Duration
 	}
 
 	return &Conn{
-		Conn:         netConn,
+		Conn:         connToUse,
 		Choked:       true,
 		Interested:   false,
 		AmChoking:    true,

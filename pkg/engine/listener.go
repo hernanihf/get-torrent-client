@@ -7,6 +7,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/hernanihf/get-torrent-client/pkg/mse"
 	"github.com/hernanihf/get-torrent-client/pkg/peer"
 )
 
@@ -113,7 +114,32 @@ func (e *Engine) handleInboundConn(netConn net.Conn) {
 		return t.State == StateDownloading || t.State == StateSeeding
 	}
 
-	conn, err := peer.AcceptHandshake(netConn, e.PeerID, HandshakeTimeout, validate)
+	findHash := func(req23 [20]byte, sBytes []byte) (*[20]byte, error) {
+		e.mu.RLock()
+		defer e.mu.RUnlock()
+		req3 := mse.ComputeHash([]byte("req3"), sBytes)
+		for hash := range e.torrents {
+			req2 := mse.ComputeHash([]byte("req2"), hash[:])
+			var expected [20]byte
+			for i := 0; i < 20; i++ {
+				expected[i] = req2[i] ^ req3[i]
+			}
+			if expected == req23 {
+				h := hash
+				return &h, nil
+			}
+		}
+		return nil, errors.New("torrent not found for MSE incoming")
+	}
+
+	e.mu.RLock()
+	encMode := mse.EncryptionMode(e.Encryption)
+	if encMode == "" {
+		encMode = mse.EncryptionTolerated
+	}
+	e.mu.RUnlock()
+
+	conn, err := peer.AcceptHandshakeEncrypted(netConn, e.PeerID, HandshakeTimeout, validate, findHash, encMode)
 	if err != nil {
 		_ = netConn.Close()
 		return

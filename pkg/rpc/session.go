@@ -65,7 +65,7 @@ func (s *Server) sessionValues() map[string]any {
 		"download-dir-free-space":              freeBytes,
 		"download-queue-enabled":               settings.DownloadQueueEnabled,
 		"download-queue-size":                  settings.DownloadQueueSize,
-		"encryption":                           "tolerated", // closest value: we only speak plaintext, and session-set rejects the others
+		"encryption":                           settings.Encryption,
 		"idle-seeding-limit":                   settings.IdleSeedingLimit,
 		"idle-seeding-limit-enabled":           settings.IdleSeedingLimitEnabled,
 		"incomplete-dir":                       downloadDir,
@@ -130,6 +130,7 @@ var settableSessionKeys = map[string]bool{
 	"seed-queue-enabled": true, "seed-queue-size": true,
 	"queue-stalled-enabled": true, "queue-stalled-minutes": true,
 	"blocklist-enabled": true, "blocklist-url": true,
+	"encryption": true,
 }
 
 // readOnlySessionKeys are session-get keys that clients cannot set; Transmission ignores them.
@@ -267,6 +268,12 @@ func (s *Server) sessionSet(args map[string]any) (map[string]any, error) {
 		}
 		if v, ok := args["blocklist-url"].(string); ok {
 			st.BlocklistURL = v
+		}
+		if v, ok := args["encryption"].(string); ok {
+			switch v {
+			case "tolerated", "preferred", "required":
+				st.Encryption = v
+			}
 		}
 	})
 	_ = s.engine.SaveState()

@@ -17,6 +17,7 @@ import (
 	"github.com/hernanihf/get-torrent-client/pkg/dht"
 	"github.com/hernanihf/get-torrent-client/pkg/metadata"
 	"github.com/hernanihf/get-torrent-client/pkg/metainfo"
+	"github.com/hernanihf/get-torrent-client/pkg/mse"
 	"github.com/hernanihf/get-torrent-client/pkg/peer"
 	"github.com/hernanihf/get-torrent-client/pkg/security"
 	"github.com/hernanihf/get-torrent-client/pkg/storage"
@@ -323,6 +324,9 @@ type Engine struct {
 	blocklistEnabled bool
 	blocklist        *blocklist.Blocklist
 
+	// Encryption settings (Transmission's encryption: "tolerated", "preferred", "required")
+	Encryption string
+
 	// Session-wide limiters, kept in sync with the settings above by applyLimitsLocked.
 	sessionDown      *bandwidth.Limiter
 	sessionUp        *bandwidth.Limiter
@@ -420,6 +424,7 @@ func NewEngine(downloadDir string, port uint16) *Engine {
 		verifySem:            make(chan struct{}, 1),
 		securityScanner:      security.NewScanner(security.DefaultConfig()),
 		blocklist:            blocklist.New(),
+		Encryption:           "tolerated",
 	}
 }
 
@@ -738,7 +743,14 @@ func (e *Engine) connectPeer(t *ManagedTorrent, p tracker.Peer, source PeerSourc
 		return
 	}
 	meta, _, _ := t.components()
-	conn, err := peer.Dial(p, meta.InfoHash, e.PeerID, 8*time.Second)
+	e.mu.RLock()
+	encMode := mse.EncryptionMode(e.Encryption)
+	if encMode == "" {
+		encMode = mse.EncryptionTolerated
+	}
+	e.mu.RUnlock()
+
+	conn, err := peer.DialEncrypted(p, meta.InfoHash, e.PeerID, 8*time.Second, encMode)
 	if err != nil {
 		return
 	}

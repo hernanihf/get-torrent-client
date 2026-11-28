@@ -221,6 +221,18 @@
             <span id="blocklist-status" style="margin-left: 10px; font-size: 0.85em; color: #888;"></span>
           </div>
         </div>
+        <hr class="form-divider-line">
+        <div class="form-group">
+          <label>🔒 Protocol Encryption (MSE/PE):</label>
+          <div class="limit-row">
+            <label for="setting-encryption">Encryption Mode:</label>
+            <select id="setting-encryption">
+              <option value="tolerated">Tolerated (Prefer plaintext / accept both)</option>
+              <option value="preferred">Preferred (Prefer encrypted RC4)</option>
+              <option value="required">Required (Reject plaintext connections)</option>
+            </select>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-close="modal-settings">Cancel</button>
