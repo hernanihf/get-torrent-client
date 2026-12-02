@@ -7,6 +7,8 @@
   let currentFilter = 'all';
   let searchQuery = '';
   let activeTorrentToRemove = null;
+  let activeTorrentToLocate = null;
+  let activeTorrentToRename = null;
 
   // Formatting utilities
   function formatBytes(bytes) {
@@ -110,7 +112,7 @@
             'id', 'name', 'status', 'totalSize', 'percentDone',
             'rateDownload', 'rateUpload', 'leftUntilDone', 'peersConnected',
             'uploadedEver', 'downloadedEver', 'eta', 'metadataPercentComplete', 'magnetLink',
-            'securityStatus', 'securityThreat', 'queuePosition'
+            'securityStatus', 'securityThreat', 'queuePosition', 'downloadDir'
           ]
         }),
         rpcCall('session-get')
@@ -229,6 +231,8 @@
               ? `<button class="btn btn-sm btn-secondary btn-action-start" data-id="${t.id}" title="Start">▶️</button>`
               : `<button class="btn btn-sm btn-secondary btn-action-stop" data-id="${t.id}" title="Pause">⏸️</button>`
             }
+            <button class="btn btn-sm btn-secondary btn-action-location" data-id="${t.id}" data-name="${escapeHtml(t.name)}" data-dir="${escapeHtml(t.downloadDir || '')}" title="Set Location">📁</button>
+            <button class="btn btn-sm btn-secondary btn-action-rename" data-id="${t.id}" data-name="${escapeHtml(t.name)}" title="Rename">✏️</button>
             <button class="btn btn-sm btn-danger btn-action-remove" data-id="${t.id}" data-name="${escapeHtml(t.name)}" title="Remove">🗑️</button>
           </td>
         </tr>
@@ -292,12 +296,57 @@
       } else if (target.classList.contains('btn-action-stop')) {
         await rpcCall('torrent-stop', { ids: [id] });
         await refreshData();
+      } else if (target.classList.contains('btn-action-location')) {
+        activeTorrentToLocate = { id, name: target.dataset.name };
+        document.getElementById('location-torrent-name').textContent = activeTorrentToLocate.name;
+        document.getElementById('location-input').value = target.dataset.dir || session['download-dir'] || '';
+        document.getElementById('location-move-data').checked = true;
+        openModal('modal-location');
+      } else if (target.classList.contains('btn-action-rename')) {
+        activeTorrentToRename = { id, name: target.dataset.name };
+        document.getElementById('rename-old-path').value = target.dataset.name;
+        document.getElementById('rename-new-name').value = target.dataset.name;
+        openModal('modal-rename');
       } else if (target.classList.contains('btn-action-remove')) {
         activeTorrentToRemove = { id, name: target.dataset.name };
         document.getElementById('remove-torrent-name').textContent = activeTorrentToRemove.name;
         document.getElementById('remove-delete-data').checked = false;
         openModal('modal-remove');
       }
+    });
+
+    // Confirm set location
+    document.getElementById('btn-confirm-location').addEventListener('click', async () => {
+      if (!activeTorrentToLocate) return;
+      const location = document.getElementById('location-input').value.trim();
+      const move = document.getElementById('location-move-data').checked;
+      if (!location) return;
+      try {
+        await rpcCall('torrent-set-location', {
+          ids: [activeTorrentToLocate.id],
+          location,
+          move
+        });
+        closeModal('modal-location');
+        await refreshData();
+      } catch (err) { alert(err.message); }
+    });
+
+    // Confirm rename path
+    document.getElementById('btn-confirm-rename').addEventListener('click', async () => {
+      if (!activeTorrentToRename) return;
+      const path = document.getElementById('rename-old-path').value.trim();
+      const name = document.getElementById('rename-new-name').value.trim();
+      if (!path || !name) return;
+      try {
+        await rpcCall('torrent-rename-path', {
+          ids: [activeTorrentToRename.id],
+          path,
+          name
+        });
+        closeModal('modal-rename');
+        await refreshData();
+      } catch (err) { alert(err.message); }
     });
 
     // Confirm remove

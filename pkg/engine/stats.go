@@ -331,9 +331,13 @@ type FileStatus struct {
 
 // Files returns per-file progress computed from verified pieces.
 func (t *ManagedTorrent) Files() []FileStatus {
-	meta, pm, _ := t.components()
+	meta, pm, store := t.components()
 	if len(meta.Files) == 0 {
 		return []FileStatus{}
+	}
+	var storePaths []string
+	if store != nil {
+		storePaths = store.RelPaths()
 	}
 	sel := t.FileSelection()
 	if !sel.valid(len(meta.Files)) {
@@ -351,6 +355,9 @@ func (t *ManagedTorrent) Files() []FileStatus {
 		name := meta.Name
 		if multi {
 			name = meta.Name + "/" + strings.Join(f.Path, "/")
+		}
+		if i < len(storePaths) && storePaths[i] != "" {
+			name = storePaths[i]
 		}
 		fs := FileStatus{Name: name, Length: f.Length, Wanted: sel.Wanted[i], Priority: sel.Priority[i]}
 		if f.Length > 0 && have != nil {

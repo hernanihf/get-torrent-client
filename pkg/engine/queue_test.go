@@ -14,13 +14,21 @@ func newTestTorrentWithID(id int, pos int, name string) *ManagedTorrent {
 	return &ManagedTorrent{
 		ID:            id,
 		QueuePosition: pos,
-		Meta:          &metainfo.TorrentMeta{Name: name, InfoHash: hash},
+		Meta: &metainfo.TorrentMeta{
+			Name:     name,
+			InfoHash: hash,
+			Announce: "http://127.0.0.1:1/announce",
+		},
 		State:         StateStopped,
+		reannounce:    make(chan struct{}, 1),
+		discoveryWake: make(chan struct{}, 1),
+		rechoke:       make(chan struct{}, 1),
 	}
 }
 
 func TestQueueMoveOperations(t *testing.T) {
 	eng := NewEngine(t.TempDir(), 0)
+	defer eng.Close()
 
 	// Create 5 mock torrents
 	for i := 1; i <= 5; i++ {
@@ -86,6 +94,7 @@ func TestQueueMoveOperations(t *testing.T) {
 
 func TestDownloadQueueLimits(t *testing.T) {
 	eng := NewEngine(t.TempDir(), 0)
+	defer eng.Close()
 	eng.DownloadQueueEnabled = true
 	eng.DownloadQueueSize = 2
 
@@ -138,6 +147,7 @@ func TestDownloadQueueLimits(t *testing.T) {
 
 func TestQueueStalledExemption(t *testing.T) {
 	eng := NewEngine(t.TempDir(), 0)
+	defer eng.Close()
 	eng.DownloadQueueEnabled = true
 	eng.DownloadQueueSize = 1
 	eng.QueueStalledEnabled = true

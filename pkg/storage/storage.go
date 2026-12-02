@@ -3,8 +3,10 @@ package storage
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/hernanihf/get-torrent-client/pkg/metainfo"
@@ -213,20 +215,219 @@ func (s *Storage) FileStamps() ([]FileStamp, error) {
 	return stamps, nil
 }
 
+// RelPaths returns a snapshot of all file relative paths using forward slashes.
+func (s *Storage) RelPaths() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	out := make([]string, len(s.Files))
+	for i, f := range s.Files {
+		out[i] = filepath.ToSlash(f.RelPath)
+	}
+	return out
+}
+
 // Close closes all open file handles.
 func (s *Storage) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	var firstErr error
-	for _, f := range s.Files {
-		if f.Handle != nil {
-			if err := f.Handle.Close(); err != nil && firstErr == nil {
+	for i := range s.Files {
+		if s.Files[i].Handle != nil {
+			if err := s.Files[i].Handle.Close(); err != nil && firstErr == nil {
 				firstErr = err
 			}
+			s.Files[i].Handle = nil
 		}
 	}
 	return firstErr
+}
+
+// MoveLocation moves or points the storage to a new base directory.
+// If moveFiles is true, files are moved from the old location to newDir.
+func (s *Storage) MoveLocation(newDir string, moveFiles bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	newDir, err := filepath.Abs(newDir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(newDir, 0755); err != nil {
+		return fmt.Errorf("creating target directory %s: %w", newDir, err)
+	}
+
+	// Close open handles first
+	for i := range s.Files {
+		if s.Files[i].Handle != nil {
+			_ = s.Files[i].Handle.Close()
+			s.Files[i].Handle = nil
+		}
+	}
+
+	for i := range s.Files {
+		oldFull := s.Files[i].FullPath
+		newFull := filepath.Join(newDir, s.Files[i].RelPath)
+
+		if moveFiles && oldFull != newFull {
+			if _, err := os.Stat(oldFull); err == nil {
+				if err := os.MkdirAll(filepath.Dir(newFull), 0755); err != nil {
+					return fmt.Errorf("creating directory for %s: %w", newFull, err)
+				}
+				// Try rename first
+				if err := os.Rename(oldFull, newFull); err != nil {
+					// Fallback to copy + remove for cross-device moves
+					if err := copyFile(oldFull, newFull); err != nil {
+						return fmt.Errorf("moving file %s to %s: %w", oldFull, newFull, err)
+					}
+					_ = os.Remove(oldFull)
+				}
+			}
+		}
+
+		// Reopen handle in new location
+		if err := os.MkdirAll(filepath.Dir(newFull), 0755); err != nil {
+			return fmt.Errorf("creating parent directory %s: %w", newFull, err)
+		}
+		handle, err := os.OpenFile(newFull, os.O_RDWR|os.O_CREATE, 0644)
+		if err != nil {
+			return fmt.Errorf("reopening %s: %w", newFull, err)
+		}
+
+		s.Files[i].FullPath = newFull
+		s.Files[i].Handle = handle
+	}
+
+	s.DownloadDir = newDir
+	return nil
+}
+
+// RenamePath renames a file or directory path within the torrent.
+// targetPath matches RelPath or a directory prefix of RelPath.
+func (s *Storage) RenamePath(targetPath, newName string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	targetPath = filepath.Clean(targetPath)
+	newName = filepath.Clean(newName)
+	if targetPath == "." || newName == "." || newName == "" {
+		return errors.New("invalid path or new name")
+	}
+
+	// Find matching files
+	var matchedIndices []int
+	for i, f := range s.Files {
+		rel := filepath.Clean(f.RelPath)
+		if rel == targetPath || strings.HasPrefix(rel, targetPath+string(filepath.Separator)) {
+			matchedIndices = append(matchedIndices, i)
+		}
+	}
+
+	if len(matchedIndices) == 0 {
+		return fmt.Errorf("path %q not found in torrent files", targetPath)
+	}
+
+	// Close open handles for affected files
+	for _, idx := range matchedIndices {
+		if s.Files[idx].Handle != nil {
+			_ = s.Files[idx].Handle.Close()
+			s.Files[idx].Handle = nil
+		}
+	}
+
+	// Calculate new relative paths
+	targetBase := filepath.Dir(targetPath)
+	newTargetPath := filepath.Join(targetBase, newName)
+	if targetBase == "." {
+		newTargetPath = newName
+	}
+
+	oldFullTarget := filepath.Join(s.DownloadDir, targetPath)
+	newFullTarget := filepath.Join(s.DownloadDir, newTargetPath)
+
+	// If disk path exists, rename on disk
+	if _, err := os.Stat(oldFullTarget); err == nil {
+		_ = os.MkdirAll(filepath.Dir(newFullTarget), 0755)
+		if err := os.Rename(oldFullTarget, newFullTarget); err != nil {
+			if err := copyPath(oldFullTarget, newFullTarget); err != nil {
+				return fmt.Errorf("renaming disk path %s to %s: %w", oldFullTarget, newFullTarget, err)
+			}
+			_ = os.RemoveAll(oldFullTarget)
+		}
+	}
+
+	// Update FileEntries and reopen handles
+	for _, idx := range matchedIndices {
+		rel := filepath.Clean(s.Files[idx].RelPath)
+		var newRel string
+		if rel == targetPath {
+			newRel = newTargetPath
+		} else {
+			sub := strings.TrimPrefix(rel, targetPath+string(filepath.Separator))
+			newRel = filepath.Join(newTargetPath, sub)
+		}
+
+		newFull := filepath.Join(s.DownloadDir, newRel)
+		_ = os.MkdirAll(filepath.Dir(newFull), 0755)
+		handle, err := os.OpenFile(newFull, os.O_RDWR|os.O_CREATE, 0644)
+		if err != nil {
+			return fmt.Errorf("opening renamed file %s: %w", newFull, err)
+		}
+
+		s.Files[idx].RelPath = newRel
+		s.Files[idx].FullPath = newFull
+		s.Files[idx].Handle = handle
+	}
+
+	return nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+
+	if _, err := io.Copy(out, in); err != nil {
+		return err
+	}
+	return out.Sync()
+}
+
+func copyPath(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return copyFile(src, dst)
+	}
+
+	if err := os.MkdirAll(dst, 0755); err != nil {
+		return err
+	}
+
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		s := filepath.Join(src, entry.Name())
+		d := filepath.Join(dst, entry.Name())
+		if err := copyPath(s, d); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func min(a, b int64) int64 {

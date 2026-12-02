@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -269,8 +270,8 @@ var methods = map[string]handlerFunc{
 	"queue-move-down":      (*Server).queueMoveDown,
 	"queue-move-bottom":    (*Server).queueMoveBottom,
 	"blocklist-update":     (*Server).blocklistUpdate,
-	"torrent-set-location": unsupported,
-	"torrent-rename-path":  unsupported,
+	"torrent-set-location": (*Server).torrentSetLocation,
+	"torrent-rename-path":  (*Server).torrentRenamePath,
 	"group-get":            unsupported,
 	"group-set":            unsupported,
 }
@@ -465,8 +466,64 @@ func (s *Server) torrentSet(args map[string]any) (map[string]any, error) {
 			s.engine.SetQueuePosition(t.ID, int(v))
 		}
 	}
+	if v, ok := args["location"].(string); ok && v != "" {
+		for _, t := range sel.torrents {
+			_ = s.engine.SetLocation(t.ID, v, false)
+		}
+	}
 	_ = s.engine.SaveState()
 	return nil, nil
+}
+
+func (s *Server) torrentSetLocation(args map[string]any) (map[string]any, error) {
+	sel, err := s.selectTorrents(args)
+	if err != nil {
+		return nil, err
+	}
+	loc, ok := args["location"].(string)
+	if !ok || loc == "" {
+		return nil, errors.New("location argument required")
+	}
+	move, _ := args["move"].(bool)
+
+	for _, t := range sel.torrents {
+		if err := s.engine.SetLocation(t.ID, loc, move); err != nil {
+			return nil, err
+		}
+	}
+	_ = s.engine.SaveState()
+	return nil, nil
+}
+
+func (s *Server) torrentRenamePath(args map[string]any) (map[string]any, error) {
+	sel, err := s.selectTorrents(args)
+	if err != nil {
+		return nil, err
+	}
+	if len(sel.torrents) != 1 {
+		return nil, errors.New("torrent-rename-path requires exactly one torrent")
+	}
+	t := sel.torrents[0]
+
+	path, ok := args["path"].(string)
+	if !ok || path == "" {
+		return nil, errors.New("path argument required")
+	}
+	name, ok := args["name"].(string)
+	if !ok || name == "" {
+		return nil, errors.New("name argument required")
+	}
+
+	if err := s.engine.RenamePath(t.ID, path, name); err != nil {
+		return nil, err
+	}
+	_ = s.engine.SaveState()
+
+	return map[string]any{
+		"path": path,
+		"name": name,
+		"id":   t.ID,
+	}, nil
 }
 
 func (s *Server) sessionClose(map[string]any) (map[string]any, error) {
@@ -512,6 +569,10 @@ func (s *Server) selectTorrents(args map[string]any) (selection, error) {
 	for _, item := range items {
 		var t *engine.ManagedTorrent
 		switch v := item.(type) {
+		case int:
+			t = s.engine.GetTorrentByID(v)
+		case int64:
+			t = s.engine.GetTorrentByID(int(v))
 		case float64:
 			t = s.engine.GetTorrentByID(int(v))
 		case string:

@@ -364,6 +364,10 @@ func (e *Engine) LoadState() error {
 		case entry.State == StateChecking:
 			t.State = StateStopped // interrupted verification (older state files)
 			t.mu.Unlock()
+		case entry.State == StateQueued:
+			t.State = StateQueued
+			t.wantsToRun = true
+			t.mu.Unlock()
 		default:
 			t.State = entry.State
 			t.mu.Unlock()

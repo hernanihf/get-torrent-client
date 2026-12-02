@@ -242,7 +242,7 @@ func TestPendingMagnetSurvivesRestart(t *testing.T) {
 		t.Fatalf("expected 1 restored torrent, got %d", len(list))
 	}
 	s := list[0].Status()
-	if s.MagnetURI != uri || s.Name != "pending" || s.State != StateQueued {
+	if s.MagnetURI != uri || s.Name != "pending" || s.State != StateStopped {
 		t.Errorf("unexpected restored status: %+v", s)
 	}
 }

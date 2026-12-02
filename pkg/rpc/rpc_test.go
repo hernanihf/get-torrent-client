@@ -456,7 +456,7 @@ func TestLifecycleMethods(t *testing.T) {
 	// Nonexistent ids are skipped without error, as in Transmission.
 	env.mustSucceed(t, "torrent-stop", map[string]any{"ids": []any{1, 2}})
 
-	if r := env.call(t, "torrent-set-location", map[string]any{"ids": []any{1}}); r.Result == "success" {
+	if r := env.call(t, "group-get", map[string]any{"ids": []any{1}}); r.Result == "success" {
 		t.Errorf("unsupported methods must report failure")
 	}
 	if r := env.call(t, "no-such-method", nil); r.Result == "success" {

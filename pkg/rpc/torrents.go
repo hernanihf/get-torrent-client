@@ -529,7 +529,6 @@ var unsupportedTorrentKeys = map[string]string{
 	"bandwidthPriority": "bandwidthPriority",
 	"group":             "group",
 	"labels":            "labels",
-	"location":          "downloadDir",
 	"peer-limit":        "maxConnectedPeers",
 	"trackerList":       "trackerList",
 	"trackerAdd":        "",

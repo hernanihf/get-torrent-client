@@ -263,6 +263,56 @@
     </div>
   </div>
 
+  <!-- Set Location Modal -->
+  <div id="modal-location" class="modal-overlay hidden">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2>Move Torrent Location</h2>
+        <button class="modal-close" data-close="modal-location">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p>Set location for <strong id="location-torrent-name">-</strong>:</p>
+        <div class="form-group">
+          <label for="location-input">New Directory:</label>
+          <input type="text" id="location-input" placeholder="/downloads/movies">
+        </div>
+        <div class="form-checkbox">
+          <label>
+            <input type="checkbox" id="location-move-data" checked> Move downloaded files from current location
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-location">Cancel</button>
+        <button id="btn-confirm-location" class="btn btn-primary">Set Location</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Path Modal -->
+  <div id="modal-rename" class="modal-overlay hidden">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2>Rename Torrent Path</h2>
+        <button class="modal-close" data-close="modal-rename">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="rename-old-path">Current Path:</label>
+          <input type="text" id="rename-old-path">
+        </div>
+        <div class="form-group">
+          <label for="rename-new-name">New Name:</label>
+          <input type="text" id="rename-new-name">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-rename">Cancel</button>
+        <button id="btn-confirm-rename" class="btn btn-primary">Rename</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Search Torrents Modal -->
   <div id="modal-search" class="modal-overlay hidden">
     <div class="modal modal-lg">
