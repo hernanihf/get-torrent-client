@@ -232,7 +232,7 @@ var torrentFields = map[string]func(c *fieldCtx) any{
 				"clientIsInterested": p.ClientIsInterested,
 				"flagStr":            flagStr(p),
 				"isDownloadingFrom":  p.RateToClient > 0,
-				"isEncrypted":        false,
+				"isEncrypted":        p.IsEncrypted,
 				"isIncoming":         p.IsIncoming,
 				"isUploadingTo":      p.RateToPeer > 0,
 				"isUTP":              false,

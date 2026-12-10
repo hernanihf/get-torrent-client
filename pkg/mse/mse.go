@@ -45,8 +45,9 @@ const (
 // Conn wraps a net.Conn with RC4 encryption if negotiated.
 type Conn struct {
 	net.Conn
-	reader io.Reader
-	writer io.Writer
+	reader    io.Reader
+	writer    io.Writer
+	Encrypted bool
 }
 
 func (c *Conn) Read(b []byte) (int, error) {
@@ -294,9 +295,10 @@ func HandshakeInitiator(
 		return netConn, nil, nil
 	} else if cryptoSelect == CryptoRC4 {
 		wrapped := &Conn{
-			Conn:   netConn,
-			reader: newCipherReader(netConn, cipherRecv),
-			writer: newCipherWriter(netConn, cipherSend),
+			Conn:      netConn,
+			reader:    newCipherReader(netConn, cipherRecv),
+			writer:    newCipherWriter(netConn, cipherSend),
+			Encrypted: true,
 		}
 		return wrapped, nil, nil
 	}
@@ -353,15 +355,30 @@ func HandshakeReceiver(
 	// Compute S
 	sBytes := ComputeSecret(yaBytes, privB)
 
-	// Step 3: Synchronize on HASH('req1', S)
+	// Step 3: Synchronize on HASH('req1', S) after optional PadA (0..512 bytes)
 	req1 := hash([]byte("req1"), sBytes)
 	reqBuf := make([]byte, 20)
-	// Try to locate req1 in incoming stream
 	if _, err := io.ReadFull(netConn, reqBuf); err != nil {
 		return nil, infoHash, nil, true, fmt.Errorf("reading req1: %w", err)
 	}
 	if !bytes.Equal(reqBuf, req1[:]) {
-		return nil, infoHash, nil, true, errors.New("req1 mismatch in MSE receiver")
+		const maxPadA = 512
+		var single [1]byte
+		matched := false
+		for i := 0; i < maxPadA; i++ {
+			if _, err := io.ReadFull(netConn, single[:]); err != nil {
+				return nil, infoHash, nil, true, fmt.Errorf("scanning req1 after PadA: %w", err)
+			}
+			copy(reqBuf, reqBuf[1:])
+			reqBuf[19] = single[0]
+			if bytes.Equal(reqBuf, req1[:]) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return nil, infoHash, nil, true, errors.New("req1 mismatch in MSE receiver")
+		}
 	}
 
 	// Read req23 (20 bytes)
@@ -471,9 +488,10 @@ func HandshakeReceiver(
 	}
 
 	wrapped := &Conn{
-		Conn:   netConn,
-		reader: newCipherReader(netConn, cipherRecv),
-		writer: newCipherWriter(netConn, cipherSend),
+		Conn:      netConn,
+		reader:    newCipherReader(netConn, cipherRecv),
+		writer:    newCipherWriter(netConn, cipherSend),
+		Encrypted: true,
 	}
 	return wrapped, infoHash, ia, true, nil
 }

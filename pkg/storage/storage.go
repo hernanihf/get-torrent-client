@@ -37,6 +37,11 @@ type Storage struct {
 
 // NewStorage initializes files and directories on disk based on torrent metainfo.
 func NewStorage(downloadDir string, meta *metainfo.TorrentMeta) (*Storage, error) {
+	return NewStorageWithPaths(downloadDir, meta, nil)
+}
+
+// NewStorageWithPaths initializes files on disk, overriding relative paths when customRelPaths are provided.
+func NewStorageWithPaths(downloadDir string, meta *metainfo.TorrentMeta, customRelPaths []string) (*Storage, error) {
 	if err := os.MkdirAll(downloadDir, 0755); err != nil {
 		return nil, fmt.Errorf("creating download directory %s: %w", downloadDir, err)
 	}
@@ -46,13 +51,21 @@ func NewStorage(downloadDir string, meta *metainfo.TorrentMeta) (*Storage, error
 
 	isMultiFile := len(meta.Files) > 1 || (len(meta.Files) == 1 && len(meta.Files[0].Path) > 1)
 
-	for _, f := range meta.Files {
+	for i, f := range meta.Files {
 		var relPath string
-		if isMultiFile {
-			pathSegments := append([]string{meta.Name}, f.Path...)
-			relPath = filepath.Join(pathSegments...)
-		} else {
-			relPath = meta.Name
+		if i < len(customRelPaths) && customRelPaths[i] != "" {
+			clean := filepath.Clean(filepath.FromSlash(customRelPaths[i]))
+			if !filepath.IsAbs(clean) && clean != "." && !strings.HasPrefix(clean, "..") {
+				relPath = clean
+			}
+		}
+		if relPath == "" {
+			if isMultiFile {
+				pathSegments := append([]string{meta.Name}, f.Path...)
+				relPath = filepath.Join(pathSegments...)
+			} else {
+				relPath = meta.Name
+			}
 		}
 
 		fullPath := filepath.Join(downloadDir, relPath)

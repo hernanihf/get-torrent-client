@@ -34,8 +34,9 @@ type TorrentStateEntry struct {
 	QueuedSeed     bool           `json:"queued_seed,omitempty"`
 	Limits         *TorrentLimits `json:"limits,omitempty"`
 	// Per-file selection; absent means every file wanted at normal priority.
-	FilesWanted  []bool `json:"files_wanted,omitempty"`
-	FilePriority []int8 `json:"file_priority,omitempty"`
+	FilesWanted  []bool   `json:"files_wanted,omitempty"`
+	FilePriority []int8   `json:"file_priority,omitempty"`
+	FilePaths    []string `json:"file_paths,omitempty"`
 
 	// Pieces is the verified-piece bitfield and Files the stamps of the data files it describes.
 	// On load the bitfield is trusted only if every file still matches its stamp; otherwise the
@@ -156,6 +157,9 @@ func (e *Engine) SaveState() error {
 		}
 		if t.files.valid(len(t.Meta.Files)) {
 			entry.FilesWanted, entry.FilePriority = t.files.Wanted, t.files.Priority
+		}
+		if store != nil {
+			entry.FilePaths = store.RelPaths()
 		}
 		if pm != nil && t.State != StateChecking {
 			// Stamp the files after snapshotting the bitfield: a piece is set only once it is
@@ -305,7 +309,7 @@ func (e *Engine) LoadState() error {
 			// Magnets whose metadata was fetched have a saved .torrent and resume like files.
 			var meta *metainfo.TorrentMeta
 			if meta, err = metainfo.Open(entry.TorrentPath); err == nil {
-				t, err = e.addMeta(meta, entry.TorrentPath, entry.DownloadDir)
+				t, err = e.addMetaWithPaths(meta, entry.TorrentPath, entry.DownloadDir, entry.FilePaths)
 			}
 			if err == nil && entry.MagnetURI != "" {
 				t.mu.Lock()

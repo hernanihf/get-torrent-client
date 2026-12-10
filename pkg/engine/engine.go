@@ -453,6 +453,10 @@ func (e *Engine) AddTorrentBytes(data []byte) (*ManagedTorrent, error) {
 
 // addMeta registers a torrent with known metadata; dir overrides the session download dir.
 func (e *Engine) addMeta(meta *metainfo.TorrentMeta, path, dir string) (*ManagedTorrent, error) {
+	return e.addMetaWithPaths(meta, path, dir, nil)
+}
+
+func (e *Engine) addMetaWithPaths(meta *metainfo.TorrentMeta, path, dir string, filePaths []string) (*ManagedTorrent, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -463,7 +467,7 @@ func (e *Engine) addMeta(meta *metainfo.TorrentMeta, path, dir string) (*Managed
 		dir = e.DownloadDir
 	}
 
-	store, err := storage.NewStorage(dir, meta)
+	store, err := storage.NewStorageWithPaths(dir, meta, filePaths)
 	if err != nil {
 		return nil, fmt.Errorf("allocating storage: %w", err)
 	}
@@ -796,12 +800,13 @@ func (e *Engine) registerConn(t *ManagedTorrent, conn *peer.Conn, source PeerSou
 	t.activeConns = append(t.activeConns, conn)
 
 	pi := &peerInfo{
-		addr:      conn.RemotePeer.String(),
-		port:      int(conn.RemotePeer.Port),
-		source:    source,
-		incoming:  source == SourceIncoming,
-		connected: time.Now(),
-		chokeReq:  make(chan bool, 1),
+		addr:        conn.RemotePeer.String(),
+		port:        int(conn.RemotePeer.Port),
+		source:      source,
+		incoming:    source == SourceIncoming,
+		isEncrypted: conn.IsEncrypted,
+		connected:   time.Now(),
+		chokeReq:    make(chan bool, 1),
 	}
 	if conn.RemotePeer.IP != nil {
 		pi.ip = conn.RemotePeer.IP.String()

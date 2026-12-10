@@ -41,6 +41,8 @@ type Conn struct {
 	PeerHasAll bool
 	// PeerExt holds the remote extension handshake once received (nil until then).
 	PeerExt *ExtHandshake
+	// IsEncrypted reports whether the connection uses MSE/PE RC4 encryption.
+	IsEncrypted bool
 
 	writeMu sync.Mutex
 }
@@ -118,6 +120,7 @@ func DialEncrypted(p tracker.Peer, infoHash, peerID [20]byte, timeout time.Durat
 	// Reset deadline for normal message exchange
 	_ = connToUse.SetDeadline(time.Time{})
 
+	mc, isEnc := connToUse.(*mse.Conn)
 	c := &Conn{
 		Conn:         connToUse,
 		Choked:       true, // Peer starts out choking us
@@ -131,6 +134,7 @@ func DialEncrypted(p tracker.Peer, infoHash, peerID [20]byte, timeout time.Durat
 		SupportsExtensions: remoteHS.SupportsExtension(),
 		SupportsDHT:        remoteHS.SupportsDHT(),
 		SupportsFast:       remoteHS.SupportsFast(),
+		IsEncrypted:        isEnc && mc.Encrypted,
 	}
 
 	// Read initial bitfield if peer sends one immediately
@@ -214,6 +218,7 @@ func AcceptHandshakeEncrypted(
 		}
 	}
 
+	mc, isEnc := connToUse.(*mse.Conn)
 	return &Conn{
 		Conn:         connToUse,
 		Choked:       true,
@@ -227,6 +232,7 @@ func AcceptHandshakeEncrypted(
 		SupportsExtensions: remoteHS.SupportsExtension(),
 		SupportsDHT:        remoteHS.SupportsDHT(),
 		SupportsFast:       remoteHS.SupportsFast(),
+		IsEncrypted:        isEnc && mc.Encrypted,
 	}, nil
 }
 

@@ -79,6 +79,7 @@ type peerInfo struct {
 	port               int
 	source             PeerSource
 	incoming           bool
+	isEncrypted        bool
 	clientName         string
 	clientIsChoked     bool // the peer is choking us
 	clientIsInterested bool // we are interested in the peer
@@ -141,6 +142,7 @@ type PeerStatus struct {
 	PeerIsChoked       bool
 	PeerIsInterested   bool
 	IsIncoming         bool
+	IsEncrypted        bool
 	Progress           float64 // fraction of pieces the peer has, 0..1
 	RateToClient       int64   // B/s
 	RateToPeer         int64   // B/s
@@ -252,6 +254,7 @@ func (t *ManagedTorrent) PeerList() []PeerStatus {
 			PeerIsChoked:       pi.peerIsChoked,
 			PeerIsInterested:   pi.peerIsInterested,
 			IsIncoming:         pi.incoming,
+			IsEncrypted:        pi.isEncrypted,
 			Source:             pi.source,
 		}
 		if pieceCount > 0 {

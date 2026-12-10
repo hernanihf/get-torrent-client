@@ -329,3 +329,46 @@ func TestConcurrentSaveState(t *testing.T) {
 		}
 	}
 }
+
+func TestRenamedPathSurvivesRestart(t *testing.T) {
+	configDir, downloadDir := t.TempDir(), t.TempDir()
+	meta, _ := metainfo.FromInfoBytes(buildTorrent(t, "original.bin", make([]byte, 16384), 16384), nil)
+	raw, _ := meta.Marshal()
+
+	first := NewEngine(downloadDir, 0)
+	first.ConfigDir = configDir
+	mt, err := first.AddTorrentBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.RenamePath(mt.ID, "original.bin", "renamed.bin"); err != nil {
+		t.Fatalf("RenamePath: %v", err)
+	}
+	if err := first.SaveState(); err != nil {
+		t.Fatal(err)
+	}
+	_ = first.Close()
+
+	// Ensure original.bin does not exist before restart
+	if _, err := os.Stat(filepath.Join(downloadDir, "original.bin")); !os.IsNotExist(err) {
+		t.Fatalf("expected original.bin to be gone after rename")
+	}
+
+	second := NewEngine(downloadDir, 0)
+	second.ConfigDir = configDir
+	defer second.Close()
+	if err := second.LoadState(); err != nil {
+		t.Fatal(err)
+	}
+	restored := second.ListTorrents()
+	if len(restored) != 1 {
+		t.Fatalf("expected 1 torrent, got %d", len(restored))
+	}
+	files := restored[0].Files()
+	if len(files) != 1 || files[0].Name != "renamed.bin" {
+		t.Errorf("expected renamed.bin after restart, got %+v", files)
+	}
+	if _, err := os.Stat(filepath.Join(downloadDir, "original.bin")); !os.IsNotExist(err) {
+		t.Errorf("LoadState recreated ghost original.bin")
+	}
+}
