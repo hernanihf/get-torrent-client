@@ -364,10 +364,6 @@
     if (btnOpenFolder) {
       btnOpenFolder.addEventListener('click', openDownloadsFolder);
     }
-    const footerDir = document.getElementById('session-download-dir');
-    if (footerDir) {
-      footerDir.addEventListener('click', openDownloadsFolder);
-    }
 
     // Delegated row action buttons
     document.getElementById('torrent-list').addEventListener('click', async (e) => {
