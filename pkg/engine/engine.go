@@ -73,22 +73,23 @@ type ManagedTorrent struct {
 	metadata          *metadata.Assembler // non-nil while metadata is being fetched
 	metaReady         chan struct{}       // magnets only: closed once metadata is in place
 
-	startDate      time.Time
-	activityDate   time.Time
-	stateSince     time.Time // when State last changed, for time accounting
-	secondsDown    float64   // accumulated time spent downloading, excluding the current stint
-	secondsSeed    float64   // accumulated time spent seeding, excluding the current stint
-	down, up       rateMeter
-	peerInfos      map[*peer.Conn]*peerInfo
-	trackerRecords map[string]*trackerRecord
-	dht            dhtSchedule
-	runGen         int           // incremented by every start and stop; results from older runs are dropped
-	sendCompleted  bool          // the download finished during this run: trackers get "completed"
-	reannounce     chan struct{} // wakes the discovery loop early (torrent-reannounce)
-	discoveryWake  chan struct{} // an announce finished or became due; reschedule
-	rechoke        chan struct{} // wakes the choker early (interest changes, freed slots)
-	recheck        float64       // torrent-verify progress, 0..1
-	restartAfter   bool          // restart once verification finishes
+	startDate        time.Time
+	activityDate     time.Time
+	stateSince       time.Time // when State last changed, for time accounting
+	secondsDown      float64   // accumulated time spent downloading, excluding the current stint
+	secondsSeed      float64   // accumulated time spent seeding, excluding the current stint
+	down, up         rateMeter
+	peerInfos        map[*peer.Conn]*peerInfo
+	trackerRecords   map[string]*trackerRecord
+	dht              dhtSchedule
+	runGen           int           // incremented by every start and stop; results from older runs are dropped
+	sendCompleted    bool          // the download finished during this run: trackers get "completed"
+	reannounce       chan struct{} // wakes the discovery loop early (torrent-reannounce)
+	discoveryWake    chan struct{} // an announce finished or became due; reschedule
+	lastZeroPeerWake time.Time     // throttles discoveryWake when ActivePeers drops to 0
+	rechoke          chan struct{} // wakes the choker early (interest changes, freed slots)
+	recheck          float64       // torrent-verify progress, 0..1
+	restartAfter     bool          // restart once verification finishes
 
 	files       FileSelection // per-file wanted/priority; zero value means the default (all, normal)
 	finished    bool          // stopped by a seeding limit (isFinished)
@@ -364,17 +365,19 @@ type Engine struct {
 // engineTiming holds the intervals tests may shorten. Each engine copies the package defaults
 // when created, so a test changing them never races with goroutines of another engine.
 type engineTiming struct {
-	peerTick   time.Duration // per-peer housekeeping (peerTickInterval)
-	pexEvery   time.Duration // between ut_pex messages to a peer (pexInterval)
-	retry      time.Duration // re-query with no peers, first failure back-off (retryInterval)
-	reannounce time.Duration // DHT re-query (reannounceInterval)
-	seedCheck  time.Duration // seeding limit checks (seedCheckInterval)
+	peerTick     time.Duration // per-peer housekeeping (peerTickInterval)
+	pexEvery     time.Duration // between ut_pex messages to a peer (pexInterval)
+	retry        time.Duration // re-query with no peers, first failure back-off (retryInterval)
+	reannounce   time.Duration // DHT re-query (reannounceInterval)
+	seedCheck    time.Duration // seeding limit checks (seedCheckInterval)
+	blockTimeout time.Duration // max wait for an answered block request (BlockRequestTimeout)
 }
 
 func defaultTiming() engineTiming {
 	return engineTiming{
 		peerTick: peerTickInterval, pexEvery: pexInterval, retry: retryInterval,
 		reannounce: reannounceInterval, seedCheck: seedCheckInterval,
+		blockTimeout: BlockRequestTimeout,
 	}
 }
 
@@ -837,6 +840,13 @@ func (e *Engine) unregisterConn(t *ManagedTorrent, conn *peer.Conn) {
 			}
 			if !conn.AmChoking {
 				t.requestRechoke() // an upload slot freed up
+			}
+			if t.ActivePeers == 0 && t.State == StateDownloading && time.Since(t.lastZeroPeerWake) >= 15*time.Second {
+				t.lastZeroPeerWake = time.Now()
+				select {
+				case t.discoveryWake <- struct{}{}:
+				default:
+				}
 			}
 			return
 		}

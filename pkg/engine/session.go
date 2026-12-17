@@ -18,6 +18,9 @@ const (
 	// KeepAliveInterval is how often we send a keep-alive to a peer we have not written to.
 	KeepAliveInterval = 90 * time.Second
 
+	// BlockRequestTimeout releases an unanswered block request so another peer can fulfill it.
+	BlockRequestTimeout = 25 * time.Second
+
 	// maxInflightBlocks caps pipelined block requests outstanding to one peer.
 	maxInflightBlocks = 8
 
@@ -40,12 +43,13 @@ type peerSession struct {
 	info     *peerInfo       // reporting record; nil for unregistered connections (tests)
 	ctx      context.Context // cancelled when the session ends or the torrent stops
 	addr     string
-	pm       *storage.PieceManager // set once this peer's pieces are counted in availability
-	pending  map[blockKey]struct{} // blocks requested from this peer and not yet answered
-	extDone  bool                  // peer's extension handshake has been processed
-	uploads  *uploadQueue          // shared with the uploader goroutine
+	pm       *storage.PieceManager  // set once this peer's pieces are counted in availability
+	pending  map[blockKey]time.Time // blocks requested from this peer and when they were sent
+	extDone  bool                   // peer's extension handshake has been processed
+	uploads  *uploadQueue           // shared with the uploader goroutine
 	pex      pexState
 	lastSent time.Time
+	lastTick time.Time
 	now      func() time.Time
 }
 
@@ -58,10 +62,11 @@ func (e *Engine) handlePeerMessages(t *ManagedTorrent, conn *peer.Conn) {
 		conn:     conn,
 		addr:     conn.RemotePeer.String(),
 		lastSent: time.Now(),
+		lastTick: time.Now(),
 		now:      time.Now,
 		info:     t.peerInfoFor(conn),
 		uploads:  newUploadQueue(),
-		pending:  make(map[blockKey]struct{}),
+		pending:  make(map[blockKey]time.Time),
 	}
 	defer s.detach()
 
@@ -169,9 +174,13 @@ func (s *peerSession) publish() {
 	}
 }
 
-func (s *peerSession) send(msg *peer.Message) {
-	_ = s.conn.SendMessage(msg)
+func (s *peerSession) send(msg *peer.Message) bool {
+	if err := s.conn.SendMessage(msg); err != nil {
+		_ = s.conn.Close()
+		return false
+	}
 	s.lastSent = s.now()
+	return true
 }
 
 // attach counts this peer's pieces in the rarest-first availability map once metadata is known.
@@ -237,12 +246,40 @@ func (s *peerSession) onExtHandshake() {
 }
 
 func (s *peerSession) tick() {
+	now := s.now()
+	// Detect large wall-clock jumps (e.g. OS sleep/hibernation) and probe the socket immediately.
+	if !s.lastTick.IsZero() && now.Sub(s.lastTick) > 30*time.Second {
+		if !s.send(&peer.Message{}) {
+			return
+		}
+	}
+	s.lastTick = now
+
 	s.attach()
+	s.expirePending()
 	s.requestBlocks()   // also picks up files selected since the last peer event
 	s.requestMetadata() // re-issues timed-out metadata requests
 	s.sendPex()
-	if s.now().Sub(s.lastSent) >= KeepAliveInterval {
+	if now.Sub(s.lastSent) >= KeepAliveInterval {
 		s.send(&peer.Message{})
+	}
+}
+
+// expirePending releases block requests that went unanswered past blockTimeout so other peers can fetch them.
+func (s *peerSession) expirePending() {
+	if s.pm == nil || len(s.pending) == 0 {
+		return
+	}
+	timeout := s.e.timing.blockTimeout
+	if timeout <= 0 {
+		timeout = BlockRequestTimeout
+	}
+	now := s.now()
+	for k, sentAt := range s.pending {
+		if now.Sub(sentAt) >= timeout {
+			delete(s.pending, k)
+			s.pm.ReleaseRequest(k.index, k.begin, s.addr)
+		}
 	}
 }
 
@@ -251,6 +288,7 @@ func (s *peerSession) requestBlocks() {
 	if s.pm == nil || s.conn.Choked || s.pm.IsDone() {
 		return
 	}
+	s.expirePending()
 	s.prunePending()
 	for len(s.pending) < maxInflightBlocks {
 		req, ok := s.pm.NextRequest(s.conn.Bitfield)
@@ -262,8 +300,11 @@ func (s *peerSession) requestBlocks() {
 			break // endgame offers a block already requested from this peer
 		}
 		s.pm.RegisterRequest(req.PieceIndex, req.Begin, s.addr)
-		s.send(peer.FormatRequest(req.PieceIndex, req.Begin, req.Length))
-		s.pending[key] = struct{}{}
+		if !s.send(peer.FormatRequest(req.PieceIndex, req.Begin, req.Length)) {
+			s.pm.ReleaseRequest(req.PieceIndex, req.Begin, s.addr)
+			return
+		}
+		s.pending[key] = s.now()
 	}
 }
 
