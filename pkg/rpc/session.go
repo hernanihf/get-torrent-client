@@ -195,7 +195,7 @@ func (s *Server) sessionSet(args map[string]any) (map[string]any, error) {
 	}
 	s.engine.UpdateSettings(func(st *engine.Settings) {
 		if newDir, ok := args["download-dir"].(string); ok && newDir != "" {
-			st.DownloadDir = newDir
+			st.DownloadDir = engine.ExpandPath(newDir)
 		}
 		if v, ok := args["speed-limit-down"].(float64); ok {
 			st.SpeedLimitDown = int64(v)

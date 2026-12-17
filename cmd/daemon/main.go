@@ -53,8 +53,8 @@ func main() {
 	log.Println("⚡ get-torrent Daemon (Transmission BitTorrent Clone)")
 	log.Println("==================================================")
 
-	eng := engine.NewEngine(*downloadDir, uint16(*port))
-	eng.ConfigDir = *configDir
+	eng := engine.NewEngine(engine.ExpandPath(*downloadDir), uint16(*port))
+	eng.ConfigDir = engine.ExpandPath(*configDir)
 	log.Printf("[Daemon] Initialized BitTorrent Engine (PeerID: %s, Port: %d)", string(eng.PeerID[:8]), *port)
 
 	if err := eng.StartListener(); err != nil {

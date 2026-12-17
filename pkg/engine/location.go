@@ -14,7 +14,7 @@ func (e *Engine) SetLocation(id int, location string, move bool) error {
 		return fmt.Errorf("torrent with id %d not found", id)
 	}
 
-	absLocation, err := filepath.Abs(location)
+	absLocation, err := filepath.Abs(ExpandPath(location))
 	if err != nil {
 		return fmt.Errorf("invalid path %s: %w", location, err)
 	}

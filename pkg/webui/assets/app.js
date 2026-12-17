@@ -278,6 +278,24 @@
       } catch (err) { alert(err.message); }
     });
 
+    const openDownloadsFolder = async () => {
+      try {
+        const res = await rpcCall('open-download-dir');
+        if (res && res.opened === false) {
+          alert(res.message || `Download directory: ${res.path}`);
+        }
+      } catch (err) { alert(err.message); }
+    };
+
+    const btnOpenFolder = document.getElementById('btn-open-folder');
+    if (btnOpenFolder) {
+      btnOpenFolder.addEventListener('click', openDownloadsFolder);
+    }
+    const footerDir = document.getElementById('session-download-dir');
+    if (footerDir) {
+      footerDir.addEventListener('click', openDownloadsFolder);
+    }
+
     // Delegated row action buttons
     document.getElementById('torrent-list').addEventListener('click', async (e) => {
       const target = e.target.closest('button');

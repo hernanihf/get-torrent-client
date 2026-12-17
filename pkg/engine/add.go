@@ -68,6 +68,7 @@ func (e *Engine) Add(req AddRequest) (t *ManagedTorrent, added bool, err error) 
 		return nil, false, errors.New("filename or metainfo required")
 	}
 
+	req.DownloadDir = ExpandPath(req.DownloadDir)
 	if meta != nil {
 		if t := e.TorrentByHash(meta.InfoHash); t != nil {
 			return t, false, nil

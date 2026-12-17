@@ -13,6 +13,10 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -272,6 +276,7 @@ var methods = map[string]handlerFunc{
 	"blocklist-update":     (*Server).blocklistUpdate,
 	"torrent-set-location": (*Server).torrentSetLocation,
 	"torrent-rename-path":  (*Server).torrentRenamePath,
+	"open-download-dir":    (*Server).openDownloadDir,
 	"group-get":            unsupported,
 	"group-set":            unsupported,
 }
@@ -524,6 +529,61 @@ func (s *Server) torrentRenamePath(args map[string]any) (map[string]any, error) 
 		"name": name,
 		"id":   t.ID,
 	}, nil
+}
+
+// openFolderFunc launches the OS file explorer for dir; overridden in tests.
+var openFolderFunc = defaultOpenFolder
+
+func defaultOpenFolder(dir string) (bool, string, error) {
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return false, "Daemon runs inside Docker; open the mapped host folder for " + dir, nil
+	}
+	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		return false, "Headless Linux session; files are located at " + dir, nil
+	}
+
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", dir)
+	case "windows":
+		cmd = exec.Command("explorer", dir)
+	default:
+		cmd = exec.Command("xdg-open", dir)
+	}
+	if err := cmd.Start(); err != nil {
+		return false, "", fmt.Errorf("opening folder %s: %w", dir, err)
+	}
+	go func() { _ = cmd.Wait() }()
+	return true, "", nil
+}
+
+// openDownloadDir opens the session download directory (or a specific torrent's dir) in the host OS file manager.
+func (s *Server) openDownloadDir(args map[string]any) (map[string]any, error) {
+	dir := s.engine.Settings().DownloadDir
+	if raw, ok := args["path"].(string); ok && raw != "" {
+		dir = engine.ExpandPath(raw)
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolving download directory %q: %w", dir, err)
+	}
+	if err := os.MkdirAll(absDir, 0755); err != nil {
+		return nil, fmt.Errorf("cannot access or create %s: %w", absDir, err)
+	}
+
+	opened, msg, err := openFolderFunc(absDir)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{
+		"opened": opened,
+		"path":   absDir,
+	}
+	if msg != "" {
+		out["message"] = msg
+	}
+	return out, nil
 }
 
 func (s *Server) sessionClose(map[string]any) (map[string]any, error) {

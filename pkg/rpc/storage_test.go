@@ -105,3 +105,28 @@ func TestRPCTorrentSetLocationAndRenamePath(t *testing.T) {
 		t.Errorf("expected files[0].name = renamed-storage.bin, got %v", files)
 	}
 }
+
+func TestRPCOpenDownloadDir(t *testing.T) {
+	tmpDir := filepath.Join(t.TempDir(), "dl")
+	eng := engine.NewEngine(tmpDir, 0)
+	s := NewServer("test-session", eng)
+
+	var openedDir string
+	origOpen := openFolderFunc
+	openFolderFunc = func(dir string) (bool, string, error) {
+		openedDir = dir
+		return true, "", nil
+	}
+	defer func() { openFolderFunc = origOpen }()
+
+	res := s.dispatch(Request{Method: "open-download-dir"})
+	if res.Result != "success" {
+		t.Fatalf("open-download-dir failed: %s", res.Result)
+	}
+	if res.Arguments["opened"] != true || openedDir != tmpDir {
+		t.Errorf("unexpected open-download-dir result: %+v (openedDir=%q)", res.Arguments, openedDir)
+	}
+	if _, err := os.Stat(tmpDir); err != nil {
+		t.Errorf("expected download dir to be created: %v", err)
+	}
+}
