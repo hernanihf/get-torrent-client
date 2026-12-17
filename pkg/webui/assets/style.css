@@ -413,6 +413,12 @@ body {
   color: var(--text-muted);
 }
 
+.footer-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .status-online {
   color: var(--stat-down);
 }
