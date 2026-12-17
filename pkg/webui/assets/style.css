@@ -271,6 +271,30 @@ body {
   user-select: none;
 }
 
+.torrent-table th.sortable {
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.torrent-table th.sortable:hover {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.torrent-table th.sortable.sort-active {
+  color: var(--accent-primary, #60a5fa);
+}
+
+.sort-indicator {
+  font-size: 0.75em;
+  opacity: 0.45;
+  margin-left: 4px;
+}
+
+.torrent-table th.sortable.sort-active .sort-indicator {
+  opacity: 1;
+}
+
 .torrent-table td {
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-color);

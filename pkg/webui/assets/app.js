@@ -6,6 +6,8 @@
   let session = {};
   let currentFilter = 'all';
   let searchQuery = '';
+  let sortKey = null;
+  let sortDir = 'asc';
   let activeTorrentToRemove = null;
   let activeTorrentToLocate = null;
   let activeTorrentToRename = null;
@@ -184,6 +186,45 @@
       return true;
     });
 
+    // Sorting
+    if (sortKey) {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      const etaRank = (t) => {
+        if ((t.percentDone || 0) >= 1.0) return 0; // complete first in asc
+        if (t.eta == null || t.eta < 0 || t.eta >= 3600000) return Number.MAX_SAFE_INTEGER;
+        return t.eta;
+      };
+      filtered.sort((a, b) => {
+        let cmp = 0;
+        switch (sortKey) {
+          case 'name':
+            cmp = (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+            break;
+          case 'status':
+            cmp = mapStatus(a.status).label.localeCompare(mapStatus(b.status).label);
+            break;
+          case 'size':
+            cmp = (a.totalSize || 0) - (b.totalSize || 0);
+            break;
+          case 'progress':
+            cmp = (a.percentDone || 0) - (b.percentDone || 0);
+            break;
+          case 'speed':
+            cmp = (a.rateDownload || 0) - (b.rateDownload || 0);
+            if (cmp === 0) cmp = (a.rateUpload || 0) - (b.rateUpload || 0);
+            break;
+          case 'peers':
+            cmp = (a.peersConnected || 0) - (b.peersConnected || 0);
+            break;
+          case 'eta':
+            cmp = etaRank(a) - etaRank(b);
+            break;
+        }
+        if (cmp !== 0) return cmp * dir;
+        return (a.queuePosition ?? 0) - (b.queuePosition ?? 0);
+      });
+    }
+
     if (filtered.length === 0) {
       tbody.innerHTML = '';
       emptyState.style.display = 'flex';
@@ -247,6 +288,38 @@
 
   // Event handlers
   function setupEvents() {
+    // Column sorting (asc / desc / default queue order)
+    const defaultDescKeys = new Set(['size', 'progress', 'speed', 'peers']);
+    const updateSortHeaders = () => {
+      document.querySelectorAll('.torrent-table th.sortable').forEach(th => {
+        const indicator = th.querySelector('.sort-indicator');
+        if (th.dataset.sort === sortKey) {
+          th.classList.add('sort-active');
+          if (indicator) indicator.textContent = sortDir === 'asc' ? '▲' : '▼';
+        } else {
+          th.classList.remove('sort-active');
+          if (indicator) indicator.textContent = '↕';
+        }
+      });
+    };
+    document.querySelectorAll('.torrent-table th.sortable').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        const initialDir = defaultDescKeys.has(key) ? 'desc' : 'asc';
+        if (sortKey !== key) {
+          sortKey = key;
+          sortDir = initialDir;
+        } else if (sortDir === initialDir) {
+          sortDir = initialDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          sortKey = null;
+          sortDir = 'asc';
+        }
+        updateSortHeaders();
+        renderTorrents();
+      });
+    });
+
     // Filter tabs
     document.querySelectorAll('.filter-tab').forEach(tab => {
       tab.addEventListener('click', () => {
