@@ -241,10 +241,7 @@
       return `
         <tr data-id="${t.id}">
           <td class="col-name">
-            <div class="torrent-title" title="${escapeHtml(t.name)}">
-              <span class="queue-badge" title="Queue #${(t.queuePosition !== undefined ? t.queuePosition + 1 : '-')}">#${(t.queuePosition !== undefined ? t.queuePosition + 1 : '-')}</span>
-              ${escapeHtml(t.name)}
-            </div>
+            <div class="torrent-title" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
             <div class="torrent-sub">${formatBytes(t.downloadedEver || 0)} of ${formatBytes(t.totalSize)} ${securityBadge(t)}</div>
           </td>
           <td class="col-status">
