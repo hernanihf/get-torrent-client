@@ -33,6 +33,7 @@ services:
 
   clamav:
     image: clamav/clamav:stable
+    platform: linux/amd64
     container_name: get-torrent-clamav
     restart: unless-stopped
     # ClamAV updates virus definitions on startup (~200 MB RAM during update).
