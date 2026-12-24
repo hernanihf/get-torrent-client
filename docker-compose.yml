@@ -17,8 +17,12 @@ services:
       - "6881:6881"       # BitTorrent TCP
       - "6881:6881/udp"   # DHT UDP
     volumes:
-      - ~/Downloads/get-torrent:/downloads
+      - torrent-downloads:/downloads
       - ./config:/config
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       - ANTIVIRUS_ADDR=clamav:3310
     depends_on:
@@ -41,6 +45,7 @@ services:
       - torrent-net
 
 volumes:
+  torrent-downloads:
   clamav-db:
 
 networks:

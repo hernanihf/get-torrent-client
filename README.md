@@ -227,9 +227,9 @@ docker compose down
 ```
 
 Características del despliegue Docker:
-- **Descargas directas en tu máquina**: Mapea automáticamente la carpeta `~/Downloads/get-torrent` del host al contenedor.
+- **Descargas aisladas y persistentes**: Las descargas se guardan dentro del volumen nombrado `torrent-downloads` (`/downloads`), sin exponer binarios sin analizar en tu carpeta local. Cuando el escaneo marque `🛡️ Clean`, podés copiar archivos a tu Mac con `docker compose cp get-torrent:/downloads/<archivo> ~/Downloads/`.
 - **Persistencia**: La configuración y estado de reanudación se conservan en `./config`.
-- **Aislamiento**: El daemon corre bajo un usuario no-root (`gettorrent`) en una imagen Alpine minimalista.
+- **Aislamiento**: El daemon corre bajo un usuario no-root (`gettorrent`) en una imagen Alpine minimalista con `no-new-privileges` y `cap_drop: ALL`.
 - **Inspección en red**: `get-torrent` se comunica de forma interna con `clamav:3310` para escanear descargas mediante streaming TCP sin compartir discos físicos.
 
 ---
