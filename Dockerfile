@@ -11,7 +11,7 @@ FROM golang:1.23-alpine AS builder
 RUN apk add --no-cache git ca-certificates
 
 WORKDIR /src
-COPY go.mod go.sum ./
+COPY go.mod ./
 RUN go mod download
 
 COPY . .
