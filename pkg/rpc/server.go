@@ -568,6 +568,16 @@ func (s *Server) openDownloadDir(args map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolving download directory %q: %w", dir, err)
 	}
+
+	// Inside Docker / headless Linux, return an informative message before attempting host UI or mkdir.
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return map[string]any{
+			"opened":  false,
+			"path":    absDir,
+			"message": "Daemon runs inside Docker (volume: torrent-downloads -> " + absDir + "). Use `docker exec get-torrent ls -lh /downloads` or `docker cp` to inspect files.",
+		}, nil
+	}
+
 	if err := os.MkdirAll(absDir, 0755); err != nil {
 		return nil, fmt.Errorf("cannot access or create %s: %w", absDir, err)
 	}

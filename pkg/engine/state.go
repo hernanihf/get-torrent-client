@@ -245,7 +245,16 @@ func (e *Engine) LoadState() error {
 	}
 
 	if state.DownloadDir != "" {
-		e.DownloadDir = state.DownloadDir
+		if _, err := os.Stat("/.dockerenv"); err == nil {
+			// In Docker, ignore host paths (e.g. /Users/...) inherited from a local state.json.
+			if mkErr := os.MkdirAll(state.DownloadDir, 0755); mkErr != nil {
+				log.Printf("[Engine] Ignoring inaccessible saved download_dir %q in Docker; keeping %q", state.DownloadDir, e.DownloadDir)
+			} else {
+				e.DownloadDir = state.DownloadDir
+			}
+		} else {
+			e.DownloadDir = state.DownloadDir
+		}
 	}
 	e.mu.Lock()
 	e.SpeedLimitDown = state.SpeedLimitDown
