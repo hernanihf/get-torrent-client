@@ -244,8 +244,13 @@ func (e *Engine) LoadState() error {
 		return fmt.Errorf("decoding state file: %w", err)
 	}
 
+	inDocker := false
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		inDocker = true
+	}
+
 	if state.DownloadDir != "" {
-		if _, err := os.Stat("/.dockerenv"); err == nil {
+		if inDocker {
 			// In Docker, ignore host paths (e.g. /Users/...) inherited from a local state.json.
 			if mkErr := os.MkdirAll(state.DownloadDir, 0755); mkErr != nil {
 				log.Printf("[Engine] Ignoring inaccessible saved download_dir %q in Docker; keeping %q", state.DownloadDir, e.DownloadDir)
@@ -312,13 +317,20 @@ func (e *Engine) LoadState() error {
 	e.loadBlocklist()
 
 	for _, entry := range state.Torrents {
+		dlDir := entry.DownloadDir
+		if inDocker && dlDir != "" {
+			if mkErr := os.MkdirAll(dlDir, 0755); mkErr != nil {
+				log.Printf("[Engine] Ignoring inaccessible torrent download_dir %q in Docker; using %q", dlDir, e.DownloadDir)
+				dlDir = e.DownloadDir
+			}
+		}
 		var t *ManagedTorrent
 		switch {
 		case entry.TorrentPath != "":
 			// Magnets whose metadata was fetched have a saved .torrent and resume like files.
 			var meta *metainfo.TorrentMeta
 			if meta, err = metainfo.Open(entry.TorrentPath); err == nil {
-				t, err = e.addMetaWithPaths(meta, entry.TorrentPath, entry.DownloadDir, entry.FilePaths)
+				t, err = e.addMetaWithPaths(meta, entry.TorrentPath, dlDir, entry.FilePaths)
 			}
 			if err == nil && entry.MagnetURI != "" {
 				t.mu.Lock()
@@ -326,7 +338,7 @@ func (e *Engine) LoadState() error {
 				t.mu.Unlock()
 			}
 		case entry.MagnetURI != "":
-			t, err = e.addMagnet(entry.MagnetURI, entry.DownloadDir)
+			t, err = e.addMagnet(entry.MagnetURI, dlDir)
 		default:
 			continue
 		}
