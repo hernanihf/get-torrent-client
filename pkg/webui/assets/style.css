@@ -616,6 +616,14 @@ body {
 .port-result.open { color: var(--stat-down); }
 .port-result.closed { color: var(--accent-danger); }
 
+.search-results-table td {
+  white-space: nowrap;
+}
+
+.search-results-table td:first-child {
+  white-space: normal;
+}
+
 /* Search Modal */
 .modal-lg {
   width: 780px;

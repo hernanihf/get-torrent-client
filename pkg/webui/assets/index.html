@@ -332,12 +332,12 @@
           <table class="torrent-table search-results-table">
             <thead>
               <tr>
-                <th style="width: 45%;">Title</th>
-                <th style="width: 15%;">Category</th>
-                <th style="width: 12%;">Size</th>
-                <th style="width: 10%;">Seeds</th>
-                <th style="width: 8%;">Leech</th>
-                <th style="width: 10%; text-align: right;">Action</th>
+                <th class="sortable" data-search-sort="name" style="width: 42%;" title="Sort by Title">Title <span class="sort-indicator">↕</span></th>
+                <th class="sortable" data-search-sort="category" style="width: 12%;" title="Sort by Category">Category <span class="sort-indicator">↕</span></th>
+                <th class="sortable" data-search-sort="size" style="width: 12%;" title="Sort by Size">Size <span class="sort-indicator">↕</span></th>
+                <th class="sortable sort-active" data-search-sort="seeders" style="width: 10%;" title="Sort by Seeds">Seeds <span class="sort-indicator">▼</span></th>
+                <th class="sortable" data-search-sort="leechers" style="width: 10%;" title="Sort by Leech">Leech <span class="sort-indicator">↕</span></th>
+                <th style="width: 14%; text-align: right;">Action</th>
               </tr>
             </thead>
             <tbody id="search-results-list">

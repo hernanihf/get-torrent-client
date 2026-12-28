@@ -615,6 +615,106 @@
     const searchSpinner = document.getElementById('search-spinner');
     const searchResultsList = document.getElementById('search-results-list');
     const searchEmptyState = document.getElementById('search-empty-state');
+    let searchResults = [];
+    let searchSortKey = 'seeders';
+    let searchSortDir = 'desc';
+
+    const updateSearchSortHeaders = () => {
+      document.querySelectorAll('.search-results-table th[data-search-sort]').forEach(th => {
+        const indicator = th.querySelector('.sort-indicator');
+        if (th.dataset.searchSort === searchSortKey) {
+          th.classList.add('sort-active');
+          if (indicator) indicator.textContent = searchSortDir === 'asc' ? '▲' : '▼';
+        } else {
+          th.classList.remove('sort-active');
+          if (indicator) indicator.textContent = '↕';
+        }
+      });
+    };
+
+    const renderSearchResults = () => {
+      if (searchResults.length === 0) {
+        searchResultsList.innerHTML = '';
+        return;
+      }
+
+      const dir = searchSortDir === 'asc' ? 1 : -1;
+      const sorted = [...searchResults].sort((a, b) => {
+        let cmp = 0;
+        switch (searchSortKey) {
+          case 'name':
+            cmp = (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+            break;
+          case 'category':
+            cmp = (a.category || '').localeCompare(b.category || '', undefined, { sensitivity: 'base' });
+            break;
+          case 'size':
+            cmp = (a.size || 0) - (b.size || 0);
+            break;
+          case 'seeders':
+            cmp = (a.seeders || 0) - (b.seeders || 0);
+            break;
+          case 'leechers':
+            cmp = (a.leechers || 0) - (b.leechers || 0);
+            break;
+        }
+        if (cmp !== 0) return cmp * dir;
+        return (b.seeders || 0) - (a.seeders || 0);
+      });
+
+      searchResultsList.innerHTML = sorted.map((r, i) => `
+        <tr>
+          <td>
+            <div class="torrent-title" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
+          </td>
+          <td><span class="category-tag">${escapeHtml(r.category || 'General')}</span></td>
+          <td>${formatBytes(r.size)}</td>
+          <td class="seeders-count">${r.seeders || 0}</td>
+          <td class="leechers-count">${r.leechers || 0}</td>
+          <td style="text-align: right;">
+            <button class="btn btn-sm btn-primary btn-add-search-result" data-index="${i}">➕ Download</button>
+          </td>
+        </tr>
+      `).join('');
+
+      searchResultsList.querySelectorAll('.btn-add-search-result').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          const idx = parseInt(e.target.dataset.index, 10);
+          const item = sorted[idx];
+          if (!item || !item.magnetLink) return;
+
+          e.target.textContent = 'Adding...';
+          e.target.disabled = true;
+
+          try {
+            await rpcCall('torrent-add', { filename: item.magnetLink });
+            e.target.textContent = '✓ Added';
+            e.target.classList.remove('btn-primary');
+            e.target.classList.add('btn-secondary');
+            await refreshData();
+          } catch (err) {
+            alert('Error adding torrent: ' + err.message);
+            e.target.textContent = '➕ Download';
+            e.target.disabled = false;
+          }
+        });
+      });
+    };
+
+    const searchDefaultDesc = new Set(['size', 'seeders', 'leechers']);
+    document.querySelectorAll('.search-results-table th[data-search-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.searchSort;
+        if (searchSortKey === key) {
+          searchSortDir = searchSortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          searchSortKey = key;
+          searchSortDir = searchDefaultDesc.has(key) ? 'desc' : 'asc';
+        }
+        updateSearchSortHeaders();
+        renderSearchResults();
+      });
+    });
 
     document.getElementById('btn-search-torrent').addEventListener('click', () => {
       openModal('modal-search');
@@ -631,53 +731,17 @@
 
       try {
         const data = await rpcCall('torrent-search', { query: q });
-        const results = data.results || [];
+        searchResults = data.results || [];
         searchSpinner.classList.add('hidden');
 
-        if (results.length === 0) {
+        if (searchResults.length === 0) {
           searchEmptyState.innerHTML = '<p>No torrents found matching your query.</p>';
           searchEmptyState.style.display = 'flex';
           return;
         }
 
-        searchResultsList.innerHTML = results.map((r, i) => `
-          <tr>
-            <td>
-              <div class="torrent-title" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
-            </td>
-            <td><span class="category-tag">${escapeHtml(r.category || 'General')}</span></td>
-            <td>${formatBytes(r.size)}</td>
-            <td class="seeders-count">${r.seeders || 0}</td>
-            <td class="leechers-count">${r.leechers || 0}</td>
-            <td style="text-align: right;">
-              <button class="btn btn-sm btn-primary btn-add-search-result" data-index="${i}">➕ Download</button>
-            </td>
-          </tr>
-        `).join('');
-
-        // Wire 1-click download buttons
-        searchResultsList.querySelectorAll('.btn-add-search-result').forEach(btn => {
-          btn.addEventListener('click', async (e) => {
-            const idx = parseInt(e.target.dataset.index, 10);
-            const item = results[idx];
-            if (!item || !item.magnetLink) return;
-
-            e.target.textContent = 'Adding...';
-            e.target.disabled = true;
-
-            try {
-              await rpcCall('torrent-add', { filename: item.magnetLink });
-              e.target.textContent = '✓ Added';
-              e.target.classList.remove('btn-primary');
-              e.target.classList.add('btn-secondary');
-              await refreshData();
-            } catch (err) {
-              alert('Error adding torrent: ' + err.message);
-              e.target.textContent = '➕ Download';
-              e.target.disabled = false;
-            }
-          });
-        });
+        updateSearchSortHeaders();
+        renderSearchResults();
       } catch (err) {
         searchSpinner.classList.add('hidden');
         searchEmptyState.innerHTML = `<p style="color: var(--accent-danger);">Error querying indexer: ${escapeHtml(err.message)}</p>`;
