@@ -74,6 +74,7 @@ func main() {
 	}
 	// Started after LoadState so a periodic save never overwrites state that has not loaded yet.
 	eng.StartAutoSave(*saveInterval)
+	eng.StartAltSpeedScheduler(30 * time.Second)
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)

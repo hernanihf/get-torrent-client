@@ -277,8 +277,8 @@ var methods = map[string]handlerFunc{
 	"torrent-set-location": (*Server).torrentSetLocation,
 	"torrent-rename-path":  (*Server).torrentRenamePath,
 	"open-download-dir":    (*Server).openDownloadDir,
-	"group-get":            unsupported,
-	"group-set":            unsupported,
+	"group-get":            (*Server).groupGet,
+	"group-set":            (*Server).groupSet,
 }
 
 func (s *Server) dispatch(req Request) Response {
@@ -476,6 +476,22 @@ func (s *Server) torrentSet(args map[string]any) (map[string]any, error) {
 			_ = s.engine.SetLocation(t.ID, v, false)
 		}
 	}
+	if rawLabels, ok := args["labels"].([]any); ok {
+		var labels []string
+		for _, item := range rawLabels {
+			if str, ok := item.(string); ok {
+				labels = append(labels, str)
+			}
+		}
+		for _, t := range sel.torrents {
+			_ = s.engine.SetTorrentLabels(t.ID, labels)
+		}
+	}
+	if grp, ok := args["group"].(string); ok {
+		for _, t := range sel.torrents {
+			_ = s.engine.SetTorrentGroup(t.ID, grp)
+		}
+	}
 	_ = s.engine.SaveState()
 	return nil, nil
 }
@@ -594,6 +610,55 @@ func (s *Server) openDownloadDir(args map[string]any) (map[string]any, error) {
 		out["message"] = msg
 	}
 	return out, nil
+}
+
+// groupGet implements Transmission's "group-get".
+func (s *Server) groupGet(args map[string]any) (map[string]any, error) {
+	var names []string
+	switch v := args["group"].(type) {
+	case string:
+		if v != "" {
+			names = []string{v}
+		}
+	case []any:
+		for _, item := range v {
+			if name, ok := item.(string); ok && name != "" {
+				names = append(names, name)
+			}
+		}
+	}
+	groups := s.engine.GetGroups(names)
+	if groups == nil {
+		groups = []engine.BandwidthGroup{}
+	}
+	return map[string]any{"group": groups}, nil
+}
+
+// groupSet implements Transmission's "group-set".
+func (s *Server) groupSet(args map[string]any) (map[string]any, error) {
+	name, _ := args["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("group name argument required")
+	}
+	s.engine.SetGroup(name, func(g *engine.BandwidthGroup) {
+		if v, ok := args["honorsSessionLimits"].(bool); ok {
+			g.HonorsSessionLimits = v
+		}
+		if v, ok := args["speed-limit-down-enabled"].(bool); ok {
+			g.SpeedLimitDownEnabled = v
+		}
+		if v, ok := toFloat(args["speed-limit-down"]); ok {
+			g.SpeedLimitDown = int64(v)
+		}
+		if v, ok := args["speed-limit-up-enabled"].(bool); ok {
+			g.SpeedLimitUpEnabled = v
+		}
+		if v, ok := toFloat(args["speed-limit-up"]); ok {
+			g.SpeedLimitUp = int64(v)
+		}
+	})
+	_ = s.engine.SaveState()
+	return nil, nil
 }
 
 func (s *Server) sessionClose(map[string]any) (map[string]any, error) {

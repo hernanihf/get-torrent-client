@@ -49,10 +49,10 @@ func (s *Server) sessionValues() map[string]any {
 	all := map[string]any{
 		"alt-speed-down":                       settings.AltSpeedDown,
 		"alt-speed-enabled":                    settings.AltSpeedEnabled,
-		"alt-speed-time-begin":                 540,
-		"alt-speed-time-day":                   127,
-		"alt-speed-time-enabled":               false,
-		"alt-speed-time-end":                   1020,
+		"alt-speed-time-begin":                 settings.AltSpeedTimeBegin,
+		"alt-speed-time-day":                   settings.AltSpeedTimeDay,
+		"alt-speed-time-enabled":               settings.AltSpeedTimeEnabled,
+		"alt-speed-time-end":                   settings.AltSpeedTimeEnd,
 		"alt-speed-up":                         settings.AltSpeedUp,
 		"blocklist-enabled":                    settings.BlocklistEnabled,
 		"blocklist-size":                       e.BlocklistSize(),
@@ -122,6 +122,7 @@ var settableSessionKeys = map[string]bool{
 	"download-dir": true, "speed-limit-down": true, "speed-limit-up": true,
 	"speed-limit-down-enabled": true, "speed-limit-up-enabled": true,
 	"alt-speed-down": true, "alt-speed-up": true, "alt-speed-enabled": true,
+	"alt-speed-time-enabled": true, "alt-speed-time-begin": true, "alt-speed-time-end": true, "alt-speed-time-day": true,
 	"seedRatioLimit": true, "seedRatioLimited": true,
 	"idle-seeding-limit": true, "idle-seeding-limit-enabled": true,
 	"pex-enabled": true, "start-added-torrents": true,
@@ -217,6 +218,18 @@ func (s *Server) sessionSet(args map[string]any) (map[string]any, error) {
 		}
 		if v, ok := args["alt-speed-enabled"].(bool); ok {
 			st.AltSpeedEnabled = v
+		}
+		if v, ok := args["alt-speed-time-enabled"].(bool); ok {
+			st.AltSpeedTimeEnabled = v
+		}
+		if v, ok := toFloat(args["alt-speed-time-begin"]); ok && v >= 0 && v < 1440 {
+			st.AltSpeedTimeBegin = int(v)
+		}
+		if v, ok := toFloat(args["alt-speed-time-end"]); ok && v >= 0 && v < 1440 {
+			st.AltSpeedTimeEnd = int(v)
+		}
+		if v, ok := toFloat(args["alt-speed-time-day"]); ok && v >= 0 && v <= 127 {
+			st.AltSpeedTimeDay = int(v)
 		}
 		if v, ok := args["seedRatioLimit"].(float64); ok {
 			st.SeedRatioLimit = v

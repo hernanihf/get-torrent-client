@@ -195,7 +195,7 @@ var torrentFields = map[string]func(c *fieldCtx) any{
 		}
 		return out
 	},
-	"group":               func(c *fieldCtx) any { return "" },
+	"group":               func(c *fieldCtx) any { return c.st.Group },
 	"hashString":          func(c *fieldCtx) any { return hex.EncodeToString(c.st.InfoHash[:]) },
 	"haveUnchecked":       func(c *fieldCtx) any { return 0 },
 	"haveValid":           func(c *fieldCtx) any { return c.st.HaveValid },
@@ -204,8 +204,13 @@ var torrentFields = map[string]func(c *fieldCtx) any{
 	"isFinished":          func(c *fieldCtx) any { return c.t.Finished() },
 	"isPrivate":           func(c *fieldCtx) any { return c.st.Private },
 	"isStalled":           func(c *fieldCtx) any { return false },
-	"labels":              func(c *fieldCtx) any { return []string{} },
-	"leftUntilDone":       func(c *fieldCtx) any { return c.st.Left },
+	"labels": func(c *fieldCtx) any {
+		if c.st.Labels == nil {
+			return []string{}
+		}
+		return c.st.Labels
+	},
+	"leftUntilDone": func(c *fieldCtx) any { return c.st.Left },
 	"magnetLink": func(c *fieldCtx) any {
 		if c.st.MagnetURI != "" {
 			return c.st.MagnetURI
@@ -527,8 +532,6 @@ func (s *Server) queuePositions() map[int]int {
 // non-empty value is a change).
 var unsupportedTorrentKeys = map[string]string{
 	"bandwidthPriority": "bandwidthPriority",
-	"group":             "group",
-	"labels":            "labels",
 	"peer-limit":        "maxConnectedPeers",
 	"trackerList":       "trackerList",
 	"trackerAdd":        "",
@@ -635,6 +638,18 @@ func (s *Server) torrentAdd(args map[string]any) (map[string]any, error) {
 			_ = s.engine.RemoveTorrent(t.ID, false)
 			return nil, err
 		}
+	}
+	if rawLabels, ok := args["labels"].([]any); ok {
+		var labels []string
+		for _, item := range rawLabels {
+			if s, ok := item.(string); ok {
+				labels = append(labels, s)
+			}
+		}
+		_ = s.engine.SetTorrentLabels(t.ID, labels)
+	}
+	if grp, ok := args["group"].(string); ok {
+		_ = s.engine.SetTorrentGroup(t.ID, grp)
 	}
 	// Without an explicit "paused", the session's start-added-torrents decides.
 	paused, ok := args["paused"].(bool)

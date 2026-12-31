@@ -89,20 +89,37 @@ func (e *Engine) applyLimitsLocked() {
 func (e *Engine) limitersFor(t *ManagedTorrent, upload bool) []*bandwidth.Limiter {
 	t.mu.RLock()
 	honors := t.limits.HonorsSessionLimits
+	groupName := t.Group
 	torrentLimiter := t.downLimiter
 	if upload {
 		torrentLimiter = t.upLimiter
 	}
 	t.mu.RUnlock()
 
-	if !honors {
-		return []*bandwidth.Limiter{torrentLimiter}
+	limiters := []*bandwidth.Limiter{torrentLimiter}
+
+	if groupName != "" {
+		e.mu.RLock()
+		g := e.groups[groupName]
+		e.mu.RUnlock()
+		if g != nil {
+			if upload {
+				limiters = append(limiters, g.up)
+			} else {
+				limiters = append(limiters, g.down)
+			}
+			honors = honors && g.cfg.HonorsSessionLimits
+		}
 	}
-	session := e.sessionDown
-	if upload {
-		session = e.sessionUp
+
+	if honors {
+		session := e.sessionDown
+		if upload {
+			session = e.sessionUp
+		}
+		limiters = append(limiters, session)
 	}
-	return []*bandwidth.Limiter{torrentLimiter, session}
+	return limiters
 }
 
 // throttle waits until n bytes of piece data may be transferred for t in the given direction.

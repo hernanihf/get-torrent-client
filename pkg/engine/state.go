@@ -32,6 +32,8 @@ type TorrentStateEntry struct {
 	SecurityThreat string         `json:"security_threat,omitempty"`
 	QueuePosition  int            `json:"queue_position"`
 	QueuedSeed     bool           `json:"queued_seed,omitempty"`
+	Labels         []string       `json:"labels,omitempty"`
+	Group          string         `json:"group,omitempty"`
 	Limits         *TorrentLimits `json:"limits,omitempty"`
 	// Per-file selection; absent means every file wanted at normal priority.
 	FilesWanted  []bool   `json:"files_wanted,omitempty"`
@@ -47,14 +49,19 @@ type TorrentStateEntry struct {
 
 // EngineState captures global session settings and active torrent states.
 type EngineState struct {
-	DownloadDir    string `json:"download_dir"`
-	SpeedLimitDown int64  `json:"speed_limit_down"`
-	SpeedLimitUp   int64  `json:"speed_limit_up"`
-	SpeedDownOn    bool   `json:"speed_limit_down_enabled,omitempty"`
-	SpeedUpOn      bool   `json:"speed_limit_up_enabled,omitempty"`
-	AltSpeedDown   int64  `json:"alt_speed_down"`
-	AltSpeedUp     int64  `json:"alt_speed_up"`
-	AltSpeedOn     bool   `json:"alt_speed_enabled,omitempty"`
+	DownloadDir         string           `json:"download_dir"`
+	SpeedLimitDown      int64            `json:"speed_limit_down"`
+	SpeedLimitUp        int64            `json:"speed_limit_up"`
+	SpeedDownOn         bool             `json:"speed_limit_down_enabled,omitempty"`
+	SpeedUpOn           bool             `json:"speed_limit_up_enabled,omitempty"`
+	AltSpeedDown        int64            `json:"alt_speed_down"`
+	AltSpeedUp          int64            `json:"alt_speed_up"`
+	AltSpeedOn          bool             `json:"alt_speed_enabled,omitempty"`
+	AltSpeedTimeEnabled bool             `json:"alt_speed_time_enabled,omitempty"`
+	AltSpeedTimeBegin   *int             `json:"alt_speed_time_begin,omitempty"`
+	AltSpeedTimeEnd     *int             `json:"alt_speed_time_end,omitempty"`
+	AltSpeedTimeDay     *int             `json:"alt_speed_time_day,omitempty"`
+	Groups              []BandwidthGroup `json:"groups,omitempty"`
 	// Pointers: absent in older state files, which keep the defaults.
 	SeedRatio            *float64            `json:"seed_ratio_limit,omitempty"`
 	SeedRatioOn          bool                `json:"seed_ratio_limited,omitempty"`
@@ -106,6 +113,10 @@ func (e *Engine) SaveState() error {
 		AltSpeedDown:         e.AltSpeedDown,
 		AltSpeedUp:           e.AltSpeedUp,
 		AltSpeedOn:           e.AltSpeedEnabled,
+		AltSpeedTimeEnabled:  e.AltSpeedTimeEnabled,
+		AltSpeedTimeBegin:    &e.AltSpeedTimeBegin,
+		AltSpeedTimeEnd:      &e.AltSpeedTimeEnd,
+		AltSpeedTimeDay:      &e.AltSpeedTimeDay,
 		SeedRatio:            &e.SeedRatioLimit,
 		SeedRatioOn:          e.SeedRatioLimited,
 		IdleSeeding:          &e.IdleSeedingLimit,
@@ -124,6 +135,11 @@ func (e *Engine) SaveState() error {
 		Stats:                cumulative,
 		Torrents:             make([]TorrentStateEntry, 0, len(e.torrents)),
 	}
+
+	for _, g := range e.groups {
+		state.Groups = append(state.Groups, g.cfg)
+	}
+	sort.Slice(state.Groups, func(i, j int) bool { return state.Groups[i].Name < state.Groups[j].Name })
 
 	for _, t := range e.torrents {
 		t.mu.RLock()
@@ -153,6 +169,8 @@ func (e *Engine) SaveState() error {
 			SecurityThreat: t.SecurityThreat,
 			QueuePosition:  t.QueuePosition,
 			QueuedSeed:     t.QueuedSeed,
+			Labels:         append([]string(nil), t.Labels...),
+			Group:          t.Group,
 			Limits:         &limits,
 		}
 		if t.files.valid(len(t.Meta.Files)) {
@@ -270,6 +288,22 @@ func (e *Engine) LoadState() error {
 		e.AltSpeedDown, e.AltSpeedUp = state.AltSpeedDown, state.AltSpeedUp
 	}
 	e.AltSpeedEnabled = state.AltSpeedOn
+	e.AltSpeedTimeEnabled = state.AltSpeedTimeEnabled
+	if state.AltSpeedTimeBegin != nil {
+		e.AltSpeedTimeBegin = *state.AltSpeedTimeBegin
+	}
+	if state.AltSpeedTimeEnd != nil {
+		e.AltSpeedTimeEnd = *state.AltSpeedTimeEnd
+	}
+	if state.AltSpeedTimeDay != nil {
+		e.AltSpeedTimeDay = *state.AltSpeedTimeDay
+	}
+	for _, g := range state.Groups {
+		gCopy := g
+		e.setGroupLocked(g.Name, func(dst *BandwidthGroup) {
+			*dst = gCopy
+		})
+	}
 	if state.SeedRatio != nil {
 		e.SeedRatioLimit = *state.SeedRatio
 	}
@@ -361,6 +395,10 @@ func (e *Engine) LoadState() error {
 		t.SecurityThreat = entry.SecurityThreat
 		t.QueuePosition = entry.QueuePosition
 		t.QueuedSeed = entry.QueuedSeed
+		if len(entry.Labels) > 0 {
+			t.Labels = append([]string(nil), entry.Labels...)
+		}
+		t.Group = entry.Group
 		if entry.Limits != nil {
 			t.limits = *entry.Limits
 			t.applyLimits(t.limits)
@@ -436,6 +474,10 @@ type Settings struct {
 	AltSpeedDown          int64 // KB/s
 	AltSpeedUp            int64 // KB/s
 	AltSpeedEnabled       bool
+	AltSpeedTimeEnabled   bool
+	AltSpeedTimeBegin     int
+	AltSpeedTimeEnd       int
+	AltSpeedTimeDay       int
 
 	SeedRatioLimit          float64
 	SeedRatioLimited        bool
@@ -478,6 +520,10 @@ func (e *Engine) settingsLocked() Settings {
 		AltSpeedDown:          e.AltSpeedDown,
 		AltSpeedUp:            e.AltSpeedUp,
 		AltSpeedEnabled:       e.AltSpeedEnabled,
+		AltSpeedTimeEnabled:   e.AltSpeedTimeEnabled,
+		AltSpeedTimeBegin:     e.AltSpeedTimeBegin,
+		AltSpeedTimeEnd:       e.AltSpeedTimeEnd,
+		AltSpeedTimeDay:       e.AltSpeedTimeDay,
 
 		SeedRatioLimit:          e.SeedRatioLimit,
 		SeedRatioLimited:        e.SeedRatioLimited,
@@ -523,6 +569,13 @@ func (e *Engine) UpdateSettings(fn func(*Settings)) {
 	e.SpeedLimitDown, e.SpeedLimitUp = st.SpeedLimitDown, st.SpeedLimitUp
 	e.SpeedLimitDownEnabled, e.SpeedLimitUpEnabled = st.SpeedLimitDownEnabled, st.SpeedLimitUpEnabled
 	e.AltSpeedDown, e.AltSpeedUp, e.AltSpeedEnabled = st.AltSpeedDown, st.AltSpeedUp, st.AltSpeedEnabled
+	e.AltSpeedTimeEnabled = st.AltSpeedTimeEnabled
+	e.AltSpeedTimeBegin = st.AltSpeedTimeBegin
+	e.AltSpeedTimeEnd = st.AltSpeedTimeEnd
+	e.AltSpeedTimeDay = st.AltSpeedTimeDay
+	if e.AltSpeedTimeEnabled {
+		e.applyAltSpeedScheduleLocked(time.Now())
+	}
 	e.SeedRatioLimit, e.SeedRatioLimited = st.SeedRatioLimit, st.SeedRatioLimited
 	e.IdleSeedingLimit, e.IdleSeedingLimitEnabled = st.IdleSeedingLimit, st.IdleSeedingLimitEnabled
 	e.PEXEnabled = st.PEXEnabled

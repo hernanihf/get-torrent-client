@@ -93,8 +93,8 @@ func TestTorrentSetRejectsUnsupportedChanges(t *testing.T) {
 	torrent, _ := makeTorrent(t, "u.bin", 1000, 16384)
 	env.mustSucceed(t, "torrent-add", map[string]any{"metainfo": b64(torrent), "paused": true})
 
-	r := env.call(t, "torrent-set", map[string]any{"ids": []any{1}, "labels": []any{"tv"}, "peer-limit": 10, "trackerAdd": []any{"http://x/announce"}, "downloadLimit": 77})
-	if r.Result == "success" || !strings.Contains(r.Result, "labels, peer-limit, trackerAdd") {
+	r := env.call(t, "torrent-set", map[string]any{"ids": []any{1}, "bandwidthPriority": 1, "peer-limit": 10, "trackerAdd": []any{"http://x/announce"}, "downloadLimit": 77})
+	if r.Result == "success" || !strings.Contains(r.Result, "bandwidthPriority, peer-limit, trackerAdd") {
 		t.Errorf("expected the unsupported keys to be named, got %q", r.Result)
 	}
 	if lim := env.torrents(t, map[string]any{"fields": []any{"downloadLimit"}})[0]["downloadLimit"]; lim == float64(77) {

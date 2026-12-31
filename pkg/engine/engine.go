@@ -64,6 +64,8 @@ type ManagedTorrent struct {
 	SecurityScannedAt time.Time
 	QueuePosition     int
 	QueuedSeed        bool
+	Labels            []string
+	Group             string
 	wantsToRun        bool
 	bypassQueue       bool
 	activeConns       []*peer.Conn
@@ -178,6 +180,8 @@ type TorrentStatus struct {
 	SecurityThreat          string
 	QueuePosition           int
 	QueuedSeed              bool
+	Labels                  []string
+	Group                   string
 }
 
 func unix(t time.Time) int64 {
@@ -222,6 +226,8 @@ func (t *ManagedTorrent) Status() TorrentStatus {
 		SecurityThreat:  t.SecurityThreat,
 		QueuePosition:   t.QueuePosition,
 		QueuedSeed:      t.QueuedSeed,
+		Labels:          append([]string(nil), t.Labels...),
+		Group:           t.Group,
 	}
 	secDown, secSeed := t.secondsDown, t.secondsSeed
 	if !t.stateSince.IsZero() {
@@ -296,9 +302,15 @@ type Engine struct {
 	SpeedLimitUpEnabled   bool
 
 	// Alternative ("turtle") speed limits in KB/s, used instead of the above while enabled.
-	AltSpeedDown    int64
-	AltSpeedUp      int64
-	AltSpeedEnabled bool
+	AltSpeedDown        int64
+	AltSpeedUp          int64
+	AltSpeedEnabled     bool
+	AltSpeedTimeEnabled bool
+	AltSpeedTimeBegin   int // minutes from midnight (default 540 = 09:00)
+	AltSpeedTimeEnd     int // minutes from midnight (default 1020 = 17:00)
+	AltSpeedTimeDay     int // bitmask Sun=1..Sat=64 (default 127 = every day)
+
+	groups map[string]*groupState
 
 	// Session seeding limits (Transmission's seedRatioLimit and idle-seeding-limit).
 	SeedRatioLimit          float64
@@ -402,6 +414,10 @@ func NewEngine(downloadDir string, port uint16) *Engine {
 		timing:               defaultTiming(),
 		AltSpeedDown:         50,
 		AltSpeedUp:           50,
+		AltSpeedTimeBegin:    540,
+		AltSpeedTimeEnd:      1020,
+		AltSpeedTimeDay:      127,
+		groups:               make(map[string]*groupState),
 		SeedRatioLimit:       2,
 		IdleSeedingLimit:     30,
 		PEXEnabled:           true,
