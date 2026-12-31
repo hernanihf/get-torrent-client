@@ -17,24 +17,25 @@ import (
 
 // TorrentStateEntry records persistent resume data for a torrent.
 type TorrentStateEntry struct {
-	ID             int            `json:"id"`
-	InfoHashHex    string         `json:"info_hash"`
-	TorrentPath    string         `json:"torrent_path"`
-	MagnetURI      string         `json:"magnet_uri,omitempty"`
-	State          TorrentState   `json:"state"`
-	Downloaded     int64          `json:"downloaded"`
-	Uploaded       int64          `json:"uploaded"`
-	CorruptEver    int64          `json:"corrupt,omitempty"`
-	DownloadDir    string         `json:"download_dir,omitempty"`
-	AddedDate      int64          `json:"added_date,omitempty"`
-	DoneDate       int64          `json:"done_date,omitempty"`
-	SecurityStatus string         `json:"security_status,omitempty"`
-	SecurityThreat string         `json:"security_threat,omitempty"`
-	QueuePosition  int            `json:"queue_position"`
-	QueuedSeed     bool           `json:"queued_seed,omitempty"`
-	Labels         []string       `json:"labels,omitempty"`
-	Group          string         `json:"group,omitempty"`
-	Limits         *TorrentLimits `json:"limits,omitempty"`
+	ID                int            `json:"id"`
+	InfoHashHex       string         `json:"info_hash"`
+	TorrentPath       string         `json:"torrent_path"`
+	MagnetURI         string         `json:"magnet_uri,omitempty"`
+	State             TorrentState   `json:"state"`
+	Downloaded        int64          `json:"downloaded"`
+	Uploaded          int64          `json:"uploaded"`
+	CorruptEver       int64          `json:"corrupt,omitempty"`
+	DownloadDir       string         `json:"download_dir,omitempty"`
+	TargetDownloadDir string         `json:"target_download_dir,omitempty"`
+	AddedDate         int64          `json:"added_date,omitempty"`
+	DoneDate          int64          `json:"done_date,omitempty"`
+	SecurityStatus    string         `json:"security_status,omitempty"`
+	SecurityThreat    string         `json:"security_threat,omitempty"`
+	QueuePosition     int            `json:"queue_position"`
+	QueuedSeed        bool           `json:"queued_seed,omitempty"`
+	Labels            []string       `json:"labels,omitempty"`
+	Group             string         `json:"group,omitempty"`
+	Limits            *TorrentLimits `json:"limits,omitempty"`
 	// Per-file selection; absent means every file wanted at normal priority.
 	FilesWanted  []bool   `json:"files_wanted,omitempty"`
 	FilePriority []int8   `json:"file_priority,omitempty"`
@@ -63,23 +64,33 @@ type EngineState struct {
 	AltSpeedTimeDay     *int             `json:"alt_speed_time_day,omitempty"`
 	Groups              []BandwidthGroup `json:"groups,omitempty"`
 	// Pointers: absent in older state files, which keep the defaults.
-	SeedRatio            *float64            `json:"seed_ratio_limit,omitempty"`
-	SeedRatioOn          bool                `json:"seed_ratio_limited,omitempty"`
-	IdleSeeding          *int                `json:"idle_seeding_limit,omitempty"`
-	IdleSeedingOn        bool                `json:"idle_seeding_limit_enabled,omitempty"`
-	PEXEnabled           *bool               `json:"pex_enabled,omitempty"`
-	StartAdded           *bool               `json:"start_added_torrents,omitempty"`
-	DownloadQueueEnabled *bool               `json:"download_queue_enabled,omitempty"`
-	DownloadQueueSize    *int                `json:"download_queue_size,omitempty"`
-	SeedQueueEnabled     *bool               `json:"seed_queue_enabled,omitempty"`
-	SeedQueueSize        *int                `json:"seed_queue_size,omitempty"`
-	QueueStalledEnabled  *bool               `json:"queue_stalled_enabled,omitempty"`
-	QueueStalledMinutes  *int                `json:"queue_stalled_minutes,omitempty"`
-	BlocklistEnabled     *bool               `json:"blocklist_enabled,omitempty"`
-	BlocklistURL         string              `json:"blocklist_url,omitempty"`
-	Encryption           string              `json:"encryption,omitempty"`
-	Stats                CumulativeStats     `json:"cumulative_stats"`
-	Torrents             []TorrentStateEntry `json:"torrents"`
+	SeedRatio                 *float64            `json:"seed_ratio_limit,omitempty"`
+	SeedRatioOn               bool                `json:"seed_ratio_limited,omitempty"`
+	IdleSeeding               *int                `json:"idle_seeding_limit,omitempty"`
+	IdleSeedingOn             bool                `json:"idle_seeding_limit_enabled,omitempty"`
+	PEXEnabled                *bool               `json:"pex_enabled,omitempty"`
+	StartAdded                *bool               `json:"start_added_torrents,omitempty"`
+	DownloadQueueEnabled      *bool               `json:"download_queue_enabled,omitempty"`
+	DownloadQueueSize         *int                `json:"download_queue_size,omitempty"`
+	SeedQueueEnabled          *bool               `json:"seed_queue_enabled,omitempty"`
+	SeedQueueSize             *int                `json:"seed_queue_size,omitempty"`
+	QueueStalledEnabled       *bool               `json:"queue_stalled_enabled,omitempty"`
+	QueueStalledMinutes       *int                `json:"queue_stalled_minutes,omitempty"`
+	BlocklistEnabled          *bool               `json:"blocklist_enabled,omitempty"`
+	BlocklistURL              string              `json:"blocklist_url,omitempty"`
+	Encryption                string              `json:"encryption,omitempty"`
+	IncompleteDir             string              `json:"incomplete_dir,omitempty"`
+	IncompleteDirEnabled      bool                `json:"incomplete_dir_enabled,omitempty"`
+	ScriptAddedEnabled        bool                `json:"script_torrent_added_enabled,omitempty"`
+	ScriptAddedFilename       string              `json:"script_torrent_added_filename,omitempty"`
+	ScriptDoneEnabled         bool                `json:"script_torrent_done_enabled,omitempty"`
+	ScriptDoneFilename        string              `json:"script_torrent_done_filename,omitempty"`
+	ScriptDoneSeedingEnabled  bool                `json:"script_torrent_done_seeding_enabled,omitempty"`
+	ScriptDoneSeedingFilename string              `json:"script_torrent_done_seeding_filename,omitempty"`
+	LPDEnabled                bool                `json:"lpd_enabled,omitempty"`
+	PortForwardingEnabled     bool                `json:"port_forwarding_enabled,omitempty"`
+	Stats                     CumulativeStats     `json:"cumulative_stats"`
+	Torrents                  []TorrentStateEntry `json:"torrents"`
 }
 
 // SaveState serializes the current session and torrent states to state.json.
@@ -105,35 +116,45 @@ func (e *Engine) SaveState() error {
 	}
 
 	state := EngineState{
-		DownloadDir:          e.DownloadDir,
-		SpeedLimitDown:       e.SpeedLimitDown,
-		SpeedLimitUp:         e.SpeedLimitUp,
-		SpeedDownOn:          e.SpeedLimitDownEnabled,
-		SpeedUpOn:            e.SpeedLimitUpEnabled,
-		AltSpeedDown:         e.AltSpeedDown,
-		AltSpeedUp:           e.AltSpeedUp,
-		AltSpeedOn:           e.AltSpeedEnabled,
-		AltSpeedTimeEnabled:  e.AltSpeedTimeEnabled,
-		AltSpeedTimeBegin:    &e.AltSpeedTimeBegin,
-		AltSpeedTimeEnd:      &e.AltSpeedTimeEnd,
-		AltSpeedTimeDay:      &e.AltSpeedTimeDay,
-		SeedRatio:            &e.SeedRatioLimit,
-		SeedRatioOn:          e.SeedRatioLimited,
-		IdleSeeding:          &e.IdleSeedingLimit,
-		IdleSeedingOn:        e.IdleSeedingLimitEnabled,
-		PEXEnabled:           &e.PEXEnabled,
-		StartAdded:           &e.StartAddedTorrents,
-		DownloadQueueEnabled: &e.DownloadQueueEnabled,
-		DownloadQueueSize:    &e.DownloadQueueSize,
-		SeedQueueEnabled:     &e.SeedQueueEnabled,
-		SeedQueueSize:        &e.SeedQueueSize,
-		QueueStalledEnabled:  &e.QueueStalledEnabled,
-		QueueStalledMinutes:  &e.QueueStalledMinutes,
-		BlocklistEnabled:     &e.blocklistEnabled,
-		BlocklistURL:         e.blocklistURL,
-		Encryption:           e.Encryption,
-		Stats:                cumulative,
-		Torrents:             make([]TorrentStateEntry, 0, len(e.torrents)),
+		DownloadDir:               e.DownloadDir,
+		SpeedLimitDown:            e.SpeedLimitDown,
+		SpeedLimitUp:              e.SpeedLimitUp,
+		SpeedDownOn:               e.SpeedLimitDownEnabled,
+		SpeedUpOn:                 e.SpeedLimitUpEnabled,
+		AltSpeedDown:              e.AltSpeedDown,
+		AltSpeedUp:                e.AltSpeedUp,
+		AltSpeedOn:                e.AltSpeedEnabled,
+		AltSpeedTimeEnabled:       e.AltSpeedTimeEnabled,
+		AltSpeedTimeBegin:         &e.AltSpeedTimeBegin,
+		AltSpeedTimeEnd:           &e.AltSpeedTimeEnd,
+		AltSpeedTimeDay:           &e.AltSpeedTimeDay,
+		SeedRatio:                 &e.SeedRatioLimit,
+		SeedRatioOn:               e.SeedRatioLimited,
+		IdleSeeding:               &e.IdleSeedingLimit,
+		IdleSeedingOn:             e.IdleSeedingLimitEnabled,
+		PEXEnabled:                &e.PEXEnabled,
+		StartAdded:                &e.StartAddedTorrents,
+		DownloadQueueEnabled:      &e.DownloadQueueEnabled,
+		DownloadQueueSize:         &e.DownloadQueueSize,
+		SeedQueueEnabled:          &e.SeedQueueEnabled,
+		SeedQueueSize:             &e.SeedQueueSize,
+		QueueStalledEnabled:       &e.QueueStalledEnabled,
+		QueueStalledMinutes:       &e.QueueStalledMinutes,
+		BlocklistEnabled:          &e.blocklistEnabled,
+		BlocklistURL:              e.blocklistURL,
+		Encryption:                e.Encryption,
+		IncompleteDir:             e.IncompleteDir,
+		IncompleteDirEnabled:      e.IncompleteDirEnabled,
+		ScriptAddedEnabled:        e.ScriptAddedEnabled,
+		ScriptAddedFilename:       e.ScriptAddedFilename,
+		ScriptDoneEnabled:         e.ScriptDoneEnabled,
+		ScriptDoneFilename:        e.ScriptDoneFilename,
+		ScriptDoneSeedingEnabled:  e.ScriptDoneSeedingEnabled,
+		ScriptDoneSeedingFilename: e.ScriptDoneSeedingFilename,
+		LPDEnabled:                e.LPDEnabled,
+		PortForwardingEnabled:     e.PortForwardingEnabled,
+		Stats:                     cumulative,
+		Torrents:                  make([]TorrentStateEntry, 0, len(e.torrents)),
 	}
 
 	for _, g := range e.groups {
@@ -154,24 +175,25 @@ func (e *Engine) SaveState() error {
 			}
 		}
 		entry := TorrentStateEntry{
-			ID:             t.ID,
-			InfoHashHex:    hex.EncodeToString(t.Meta.InfoHash[:]),
-			TorrentPath:    t.TorrentPath,
-			MagnetURI:      t.MagnetURI,
-			State:          saved,
-			Downloaded:     t.Downloaded,
-			Uploaded:       t.Uploaded,
-			CorruptEver:    t.CorruptEver,
-			DownloadDir:    t.DownloadDir,
-			AddedDate:      unix(t.AddedDate),
-			DoneDate:       unix(t.DoneDate),
-			SecurityStatus: t.SecurityStatus,
-			SecurityThreat: t.SecurityThreat,
-			QueuePosition:  t.QueuePosition,
-			QueuedSeed:     t.QueuedSeed,
-			Labels:         append([]string(nil), t.Labels...),
-			Group:          t.Group,
-			Limits:         &limits,
+			ID:                t.ID,
+			InfoHashHex:       hex.EncodeToString(t.Meta.InfoHash[:]),
+			TorrentPath:       t.TorrentPath,
+			MagnetURI:         t.MagnetURI,
+			State:             saved,
+			Downloaded:        t.Downloaded,
+			Uploaded:          t.Uploaded,
+			CorruptEver:       t.CorruptEver,
+			DownloadDir:       t.DownloadDir,
+			TargetDownloadDir: t.TargetDownloadDir,
+			AddedDate:         unix(t.AddedDate),
+			DoneDate:          unix(t.DoneDate),
+			SecurityStatus:    t.SecurityStatus,
+			SecurityThreat:    t.SecurityThreat,
+			QueuePosition:     t.QueuePosition,
+			QueuedSeed:        t.QueuedSeed,
+			Labels:            append([]string(nil), t.Labels...),
+			Group:             t.Group,
+			Limits:            &limits,
 		}
 		if t.files.valid(len(t.Meta.Files)) {
 			entry.FilesWanted, entry.FilePriority = t.files.Wanted, t.files.Priority
@@ -344,7 +366,18 @@ func (e *Engine) LoadState() error {
 	if state.Encryption != "" {
 		e.Encryption = state.Encryption
 	}
+	e.IncompleteDir = state.IncompleteDir
+	e.IncompleteDirEnabled = state.IncompleteDirEnabled
+	e.ScriptAddedEnabled = state.ScriptAddedEnabled
+	e.ScriptAddedFilename = state.ScriptAddedFilename
+	e.ScriptDoneEnabled = state.ScriptDoneEnabled
+	e.ScriptDoneFilename = state.ScriptDoneFilename
+	e.ScriptDoneSeedingEnabled = state.ScriptDoneSeedingEnabled
+	e.ScriptDoneSeedingFilename = state.ScriptDoneSeedingFilename
+	e.LPDEnabled = state.LPDEnabled
+	e.PortForwardingEnabled = state.PortForwardingEnabled
 	e.applyLimitsLocked()
+	e.applyNetworkExtensionsLocked()
 	e.cumulative = state.Stats
 	e.mu.Unlock()
 
@@ -382,6 +415,9 @@ func (e *Engine) LoadState() error {
 		}
 
 		t.mu.Lock()
+		if entry.TargetDownloadDir != "" {
+			t.TargetDownloadDir = entry.TargetDownloadDir
+		}
 		t.Downloaded = entry.Downloaded
 		t.Uploaded = entry.Uploaded
 		t.CorruptEver = entry.CorruptEver
@@ -498,9 +534,19 @@ type Settings struct {
 	QueueStalledEnabled  bool
 	QueueStalledMinutes  int
 
-	BlocklistEnabled bool
-	BlocklistURL     string
-	Encryption       string
+	BlocklistEnabled          bool
+	BlocklistURL              string
+	Encryption                string
+	IncompleteDir             string
+	IncompleteDirEnabled      bool
+	ScriptAddedEnabled        bool
+	ScriptAddedFilename       string
+	ScriptDoneEnabled         bool
+	ScriptDoneFilename        string
+	ScriptDoneSeedingEnabled  bool
+	ScriptDoneSeedingFilename string
+	LPDEnabled                bool
+	PortForwardingEnabled     bool
 }
 
 // Settings returns a consistent copy of the session settings.
@@ -547,15 +593,25 @@ func (e *Engine) settingsLocked() Settings {
 			return ""
 		}(),
 
-		DownloadQueueEnabled: e.DownloadQueueEnabled,
-		DownloadQueueSize:    e.DownloadQueueSize,
-		SeedQueueEnabled:     e.SeedQueueEnabled,
-		SeedQueueSize:        e.SeedQueueSize,
-		QueueStalledEnabled:  e.QueueStalledEnabled,
-		QueueStalledMinutes:  e.QueueStalledMinutes,
-		BlocklistEnabled:     e.blocklistEnabled,
-		BlocklistURL:         e.blocklistURL,
-		Encryption:           e.Encryption,
+		DownloadQueueEnabled:      e.DownloadQueueEnabled,
+		DownloadQueueSize:         e.DownloadQueueSize,
+		SeedQueueEnabled:          e.SeedQueueEnabled,
+		SeedQueueSize:             e.SeedQueueSize,
+		QueueStalledEnabled:       e.QueueStalledEnabled,
+		QueueStalledMinutes:       e.QueueStalledMinutes,
+		BlocklistEnabled:          e.blocklistEnabled,
+		BlocklistURL:              e.blocklistURL,
+		Encryption:                e.Encryption,
+		IncompleteDir:             e.IncompleteDir,
+		IncompleteDirEnabled:      e.IncompleteDirEnabled,
+		ScriptAddedEnabled:        e.ScriptAddedEnabled,
+		ScriptAddedFilename:       e.ScriptAddedFilename,
+		ScriptDoneEnabled:         e.ScriptDoneEnabled,
+		ScriptDoneFilename:        e.ScriptDoneFilename,
+		ScriptDoneSeedingEnabled:  e.ScriptDoneSeedingEnabled,
+		ScriptDoneSeedingFilename: e.ScriptDoneSeedingFilename,
+		LPDEnabled:                e.LPDEnabled,
+		PortForwardingEnabled:     e.PortForwardingEnabled,
 	}
 }
 
@@ -591,6 +647,16 @@ func (e *Engine) UpdateSettings(fn func(*Settings)) {
 	if st.Encryption != "" {
 		e.Encryption = st.Encryption
 	}
+	e.IncompleteDir = st.IncompleteDir
+	e.IncompleteDirEnabled = st.IncompleteDirEnabled
+	e.ScriptAddedEnabled = st.ScriptAddedEnabled
+	e.ScriptAddedFilename = st.ScriptAddedFilename
+	e.ScriptDoneEnabled = st.ScriptDoneEnabled
+	e.ScriptDoneFilename = st.ScriptDoneFilename
+	e.ScriptDoneSeedingEnabled = st.ScriptDoneSeedingEnabled
+	e.ScriptDoneSeedingFilename = st.ScriptDoneSeedingFilename
+	e.LPDEnabled = st.LPDEnabled
+	e.PortForwardingEnabled = st.PortForwardingEnabled
 	if e.securityScanner != nil {
 		e.securityScanner.UpdateConfig(security.Config{
 			Enabled:        st.SecurityEnabled,
@@ -599,5 +665,6 @@ func (e *Engine) UpdateSettings(fn func(*Settings)) {
 		})
 	}
 	e.applyLimitsLocked()
+	e.applyNetworkExtensionsLocked()
 	e.reconcileQueueLocked()
 }

@@ -118,6 +118,8 @@ func (e *Engine) runSeedLimits(t *ManagedTorrent, stop <-chan struct{}) {
 			t.finished = true
 			t.mu.Unlock()
 			_ = e.StopTorrent(t.ID)
+			st := e.Settings()
+			e.runTorrentScript(st.ScriptDoneSeedingEnabled, st.ScriptDoneSeedingFilename, t)
 			return
 		}
 	}

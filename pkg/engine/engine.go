@@ -15,10 +15,12 @@ import (
 	"github.com/hernanihf/get-torrent-client/pkg/bandwidth"
 	"github.com/hernanihf/get-torrent-client/pkg/blocklist"
 	"github.com/hernanihf/get-torrent-client/pkg/dht"
+	"github.com/hernanihf/get-torrent-client/pkg/lpd"
 	"github.com/hernanihf/get-torrent-client/pkg/metadata"
 	"github.com/hernanihf/get-torrent-client/pkg/metainfo"
 	"github.com/hernanihf/get-torrent-client/pkg/mse"
 	"github.com/hernanihf/get-torrent-client/pkg/peer"
+	"github.com/hernanihf/get-torrent-client/pkg/portfwd"
 	"github.com/hernanihf/get-torrent-client/pkg/security"
 	"github.com/hernanihf/get-torrent-client/pkg/storage"
 	"github.com/hernanihf/get-torrent-client/pkg/tracker"
@@ -56,7 +58,8 @@ type ManagedTorrent struct {
 	ActivePeers       int
 	LastError         string
 	DownloadDir       string
-	CorruptEver       int64 // bytes discarded because their piece failed SHA-1 verification
+	TargetDownloadDir string // final destination when downloading into IncompleteDir
+	CorruptEver       int64  // bytes discarded because their piece failed SHA-1 verification
 	AddedDate         time.Time
 	DoneDate          time.Time
 	SecurityStatus    string
@@ -324,6 +327,16 @@ type Engine struct {
 	// start-added-torrents).
 	StartAddedTorrents bool
 
+	// Incomplete-dir and lifecycle script settings.
+	IncompleteDir             string
+	IncompleteDirEnabled      bool
+	ScriptAddedEnabled        bool
+	ScriptAddedFilename       string
+	ScriptDoneEnabled         bool
+	ScriptDoneFilename        string
+	ScriptDoneSeedingEnabled  bool
+	ScriptDoneSeedingFilename string
+
 	// Queue settings (Transmission download-queue-* and seed-queue-*).
 	DownloadQueueEnabled bool
 	DownloadQueueSize    int
@@ -339,6 +352,13 @@ type Engine struct {
 
 	// Encryption settings (Transmission's encryption: "tolerated", "preferred", "required")
 	Encryption string
+
+	// Local Peer Discovery (BEP 0014) and UPnP Port Forwarding
+	LPDEnabled            bool
+	PortForwardingEnabled bool
+	lpdSvc                *lpd.Service
+	portMapping           *portfwd.Mapping
+	portFwdBusy           bool
 
 	// Session-wide limiters, kept in sync with the settings above by applyLimitsLocked.
 	sessionDown      *bandwidth.Limiter
@@ -485,6 +505,11 @@ func (e *Engine) addMetaWithPaths(meta *metainfo.TorrentMeta, path, dir string, 
 	if dir == "" {
 		dir = e.DownloadDir
 	}
+	targetDir := ""
+	if e.IncompleteDirEnabled && e.IncompleteDir != "" && dir != e.IncompleteDir {
+		targetDir = dir
+		dir = e.IncompleteDir
+	}
 
 	store, err := storage.NewStorageWithPaths(dir, meta, filePaths)
 	if err != nil {
@@ -494,26 +519,27 @@ func (e *Engine) addMetaWithPaths(meta *metainfo.TorrentMeta, path, dir string, 
 	pm := storage.NewPieceManager(meta, store)
 
 	t := &ManagedTorrent{
-		ID:            e.nextID,
-		Meta:          meta,
-		TorrentPath:   path,
-		Storage:       store,
-		PieceManager:  pm,
-		State:         StateStopped,
-		Downloaded:    0,
-		Uploaded:      0,
-		Left:          meta.TotalLength,
-		DownloadDir:   dir,
-		AddedDate:     time.Now(),
-		stopChan:      make(chan struct{}),
-		reannounce:    make(chan struct{}, 1),
-		discoveryWake: make(chan struct{}, 1),
-		rechoke:       make(chan struct{}, 1),
-		limits:        defaultTorrentLimits(),
-		downLimiter:   bandwidth.NewLimiter(),
-		upLimiter:     bandwidth.NewLimiter(),
-		QueuePosition: len(e.torrents),
-		wantsToRun:    false,
+		ID:                e.nextID,
+		Meta:              meta,
+		TorrentPath:       path,
+		Storage:           store,
+		PieceManager:      pm,
+		State:             StateStopped,
+		Downloaded:        0,
+		Uploaded:          0,
+		Left:              meta.TotalLength,
+		DownloadDir:       dir,
+		TargetDownloadDir: targetDir,
+		AddedDate:         time.Now(),
+		stopChan:          make(chan struct{}),
+		reannounce:        make(chan struct{}, 1),
+		discoveryWake:     make(chan struct{}, 1),
+		rechoke:           make(chan struct{}, 1),
+		limits:            defaultTorrentLimits(),
+		downLimiter:       bandwidth.NewLimiter(),
+		upLimiter:         bandwidth.NewLimiter(),
+		QueuePosition:     len(e.torrents),
+		wantsToRun:        false,
 	}
 	e.nextID++
 	e.torrents[meta.InfoHash] = t
@@ -918,6 +944,11 @@ func (e *Engine) Close() error {
 	if err := e.StopListener(); err != nil {
 		errs = append(errs, err)
 	}
+	e.mu.Lock()
+	e.LPDEnabled = false
+	e.PortForwardingEnabled = false
+	e.applyNetworkExtensionsLocked()
+	e.mu.Unlock()
 
 	e.mu.RLock()
 	ids := make([]int, 0, len(e.torrents))

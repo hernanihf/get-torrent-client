@@ -68,27 +68,27 @@ func (s *Server) sessionValues() map[string]any {
 		"encryption":                           settings.Encryption,
 		"idle-seeding-limit":                   settings.IdleSeedingLimit,
 		"idle-seeding-limit-enabled":           settings.IdleSeedingLimitEnabled,
-		"incomplete-dir":                       downloadDir,
-		"incomplete-dir-enabled":               false,
-		"lpd-enabled":                          false,
+		"incomplete-dir":                       settings.IncompleteDir,
+		"incomplete-dir-enabled":               settings.IncompleteDirEnabled,
+		"lpd-enabled":                          settings.LPDEnabled,
 		"peer-limit-global":                    200,
 		"peer-limit-per-torrent":               engine.MaxPeersPerTorrent,
 		"peer-port":                            e.Port,
 		"peer-port-random-on-start":            false,
 		"pex-enabled":                          settings.PEXEnabled,
-		"port-forwarding-enabled":              false,
+		"port-forwarding-enabled":              settings.PortForwardingEnabled,
 		"queue-stalled-enabled":                settings.QueueStalledEnabled,
 		"queue-stalled-minutes":                settings.QueueStalledMinutes,
 		"rename-partial-files":                 false,
 		"rpc-version":                          RPCVersion,
 		"rpc-version-minimum":                  RPCVersionMinimum,
 		"rpc-version-semver":                   RPCVersionSemver,
-		"script-torrent-added-enabled":         false,
-		"script-torrent-added-filename":        "",
-		"script-torrent-done-enabled":          false,
-		"script-torrent-done-filename":         "",
-		"script-torrent-done-seeding-enabled":  false,
-		"script-torrent-done-seeding-filename": "",
+		"script-torrent-added-enabled":         settings.ScriptAddedEnabled,
+		"script-torrent-added-filename":        settings.ScriptAddedFilename,
+		"script-torrent-done-enabled":          settings.ScriptDoneEnabled,
+		"script-torrent-done-filename":         settings.ScriptDoneFilename,
+		"script-torrent-done-seeding-enabled":  settings.ScriptDoneSeedingEnabled,
+		"script-torrent-done-seeding-filename": settings.ScriptDoneSeedingFilename,
 		"security-action-on-threat":            settings.SecurityActionOnThreat,
 		"security-clamav-addr":                 settings.SecurityClamAVAddr,
 		"security-enabled":                     settings.SecurityEnabled,
@@ -131,7 +131,12 @@ var settableSessionKeys = map[string]bool{
 	"seed-queue-enabled": true, "seed-queue-size": true,
 	"queue-stalled-enabled": true, "queue-stalled-minutes": true,
 	"blocklist-enabled": true, "blocklist-url": true,
-	"encryption": true,
+	"encryption":     true,
+	"incomplete-dir": true, "incomplete-dir-enabled": true,
+	"lpd-enabled": true, "port-forwarding-enabled": true,
+	"script-torrent-added-enabled": true, "script-torrent-added-filename": true,
+	"script-torrent-done-enabled": true, "script-torrent-done-filename": true,
+	"script-torrent-done-seeding-enabled": true, "script-torrent-done-seeding-filename": true,
 }
 
 // readOnlySessionKeys are session-get keys that clients cannot set; Transmission ignores them.
@@ -287,6 +292,36 @@ func (s *Server) sessionSet(args map[string]any) (map[string]any, error) {
 			case "tolerated", "preferred", "required":
 				st.Encryption = v
 			}
+		}
+		if v, ok := args["incomplete-dir"].(string); ok && v != "" {
+			st.IncompleteDir = engine.ExpandPath(v)
+		}
+		if v, ok := args["incomplete-dir-enabled"].(bool); ok {
+			st.IncompleteDirEnabled = v
+		}
+		if v, ok := args["lpd-enabled"].(bool); ok {
+			st.LPDEnabled = v
+		}
+		if v, ok := args["port-forwarding-enabled"].(bool); ok {
+			st.PortForwardingEnabled = v
+		}
+		if v, ok := args["script-torrent-added-enabled"].(bool); ok {
+			st.ScriptAddedEnabled = v
+		}
+		if v, ok := args["script-torrent-added-filename"].(string); ok {
+			st.ScriptAddedFilename = v
+		}
+		if v, ok := args["script-torrent-done-enabled"].(bool); ok {
+			st.ScriptDoneEnabled = v
+		}
+		if v, ok := args["script-torrent-done-filename"].(string); ok {
+			st.ScriptDoneFilename = v
+		}
+		if v, ok := args["script-torrent-done-seeding-enabled"].(bool); ok {
+			st.ScriptDoneSeedingEnabled = v
+		}
+		if v, ok := args["script-torrent-done-seeding-filename"].(string); ok {
+			st.ScriptDoneSeedingFilename = v
 		}
 	})
 	_ = s.engine.SaveState()

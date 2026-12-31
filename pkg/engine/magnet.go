@@ -44,25 +44,31 @@ func (e *Engine) addMagnet(uri, dir string) (*ManagedTorrent, error) {
 	if dir == "" {
 		dir = e.DownloadDir
 	}
+	targetDir := ""
+	if e.IncompleteDirEnabled && e.IncompleteDir != "" && dir != e.IncompleteDir {
+		targetDir = dir
+		dir = e.IncompleteDir
+	}
 	t := &ManagedTorrent{
-		ID:            e.nextID,
-		Meta:          &metainfo.TorrentMeta{InfoHash: m.InfoHash, Name: name},
-		MagnetURI:     uri,
-		State:         StateStopped,
-		DownloadDir:   dir,
-		AddedDate:     time.Now(),
-		stopChan:      make(chan struct{}),
-		reannounce:    make(chan struct{}, 1),
-		discoveryWake: make(chan struct{}, 1),
-		rechoke:       make(chan struct{}, 1),
-		metaReady:     make(chan struct{}),
-		limits:        defaultTorrentLimits(),
-		downLimiter:   bandwidth.NewLimiter(),
-		upLimiter:     bandwidth.NewLimiter(),
-		trackers:      m.Trackers,
-		metadata:      metadata.NewAssembler(m.InfoHash),
-		QueuePosition: len(e.torrents),
-		wantsToRun:    false,
+		ID:                e.nextID,
+		Meta:              &metainfo.TorrentMeta{InfoHash: m.InfoHash, Name: name},
+		MagnetURI:         uri,
+		State:             StateStopped,
+		DownloadDir:       dir,
+		TargetDownloadDir: targetDir,
+		AddedDate:         time.Now(),
+		stopChan:          make(chan struct{}),
+		reannounce:        make(chan struct{}, 1),
+		discoveryWake:     make(chan struct{}, 1),
+		rechoke:           make(chan struct{}, 1),
+		metaReady:         make(chan struct{}),
+		limits:            defaultTorrentLimits(),
+		downLimiter:       bandwidth.NewLimiter(),
+		upLimiter:         bandwidth.NewLimiter(),
+		trackers:          m.Trackers,
+		metadata:          metadata.NewAssembler(m.InfoHash),
+		QueuePosition:     len(e.torrents),
+		wantsToRun:        false,
 	}
 	e.nextID++
 	e.torrents[m.InfoHash] = t

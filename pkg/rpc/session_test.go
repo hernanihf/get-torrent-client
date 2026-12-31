@@ -8,8 +8,8 @@ import (
 func TestSessionSetRejectsUnsupportedChanges(t *testing.T) {
 	env := newEnv(t, Options{})
 
-	r := env.call(t, "session-set", map[string]any{"lpd-enabled": true, "speed-limit-down": 77})
-	if r.Result == "success" || !strings.Contains(r.Result, "lpd-enabled") {
+	r := env.call(t, "session-set", map[string]any{"utp-enabled": true, "speed-limit-down": 77})
+	if r.Result == "success" || !strings.Contains(r.Result, "utp-enabled") {
 		t.Errorf("expected the unsupported keys to be named, got %q", r.Result)
 	}
 	if env.eng.Settings().SpeedLimitDown == 77 {

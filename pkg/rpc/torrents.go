@@ -659,6 +659,7 @@ func (s *Server) torrentAdd(args map[string]any) (map[string]any, error) {
 	if !paused {
 		_ = s.engine.StartTorrent(t.ID)
 	}
+	s.engine.RunAddedScript(t)
 	_ = s.engine.SaveState()
 	return map[string]any{"torrent-added": info}, nil
 }

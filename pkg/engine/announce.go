@@ -360,6 +360,7 @@ func (e *Engine) launchDiscovery(ctx context.Context, t *ManagedTorrent, gen int
 	if !hasTrackers && len(servers) == 0 {
 		return errNoPeerSources
 	}
+	e.announceLPD(t)
 
 	if due := t.dueAnnounces(time.Now(), force); len(due) > 0 {
 		params := e.announceParams(t)
