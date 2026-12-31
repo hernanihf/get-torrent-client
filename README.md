@@ -25,7 +25,7 @@ Expone una interfaz JSON-RPC idéntica a la de Transmission en el puerto `9091`,
 - **Multi-tracker (`announce-list`)**: Anuncio concurrente a todos los trackers con fusión y deduplicación de peers.
 - **Mainline DHT ([BEP 0005](https://www.bittorrent.org/beps/bep_0005.html))**: Nodo Kademlia sobre UDP (mismo puerto que los peers) con k-buckets, búsquedas iterativas con *soft timeouts*, tokens rotativos para `announce_peer`, protección anti-spoofing y persistencia del ID y la tabla de ruteo en `config/dht.json`. Permite descargar magnets sin trackers. Si el host tiene IPv6, corre además un nodo en la DHT IPv6 ([BEP 0032](https://www.bittorrent.org/beps/bep_0032.html), `nodes6` y peers de 18 bytes) en el mismo puerto, con el mismo ID y su tabla en `config/dht6.json`; las búsquedas consultan ambas redes. Los torrents privados ([BEP 0027](https://www.bittorrent.org/beps/bep_0027.html)) nunca usan la DHT.
 - **Fast Extension ([BEP 0006](https://www.bittorrent.org/beps/bep_0006.html))**: `Have All`/`Have None` en lugar del *bitfield* cuando corresponde, y cada `request` recibe exactamente una respuesta: la pieza o un `Reject Request` (al estar estrangulado, al cancelar, con la cola llena o si no tenemos la pieza). Del lado descarga, los rechazos devuelven el bloque al *pool* para pedírselo a otro peer. `Suggest` y `Allowed Fast` se aceptan y se ignoran.
-- **Contabilidad de peticiones por peer**: Los bloques pedidos se liberan si el peer nos estrangula (sin Fast Extension), los rechaza o se desconecta, para que no queden bloqueados hasta el *endgame*. El estado inicial (*bitfield*/`Have All`/`Have None`) se envía también en las conexiones salientes.
+- **Contabilidad de peticiones y resiliencia ante hibernación**: Los bloques pedidos tienen un timeout de `25 s` (`BlockRequestTimeout`); si un peer no responde, se liberan automáticamente para que otro los descargue. Ante errores de escritura en socket o saltos de reloj tras hibernación, la sesión sondea o cierra sockets *half-open* de inmediato y despierta el *discovery* (trackers/DHT) al quedarse sin peers. El estado inicial (*bitfield*/`Have All`/`Have None`) se envía también en las conexiones salientes.
 - **Peer Exchange ([BEP 0011](https://www.bittorrent.org/beps/bep_0011.html))**: Mensajes `ut_pex` cada minuto con los peers conectados y desconectados (hasta 50 por lista, IPv4 e IPv6, con *flags* de seed/alcanzable); los peers recibidos se conectan y se informan en `peersFrom.fromPex`. El puerto de escucha se anuncia en el *handshake* de extensiones (`p`) para poder compartir peers entrantes. Nunca se usa en torrents privados; se controla con `pex-enabled`.
 - **Eventos y calendario de anuncios por tracker (BEP 0003 / 0015)**: El primer anuncio de cada sesión lleva `started`, al terminar la descarga se envía `completed` y al detener (o apagar el daemon) se envía `stopped` a los trackers que aceptaron `started`. Cada tracker se re-anuncia según el `interval` que devuelve (respetando `min interval`, también en `torrent-reannounce`), con *back-off* exponencial ante fallos; `tracker id`, `key` y `numwant` se envían como indica el spec. Los peers de cada tracker se conectan apenas responde, sin esperar al resto. La DHT se consulta cada 5 minutos (cada minuto si no hay peers). Los fallos se reportan en `errorString` sin detener el torrent, y `trackerStats` informa los seeders/leechers del último anuncio.
 - **UDP trackers robustos (BEP 0015)**: Retransmisión con espera `15·2ⁿ` s (hasta 4 intentos), reutilización del *connection ID* durante un minuto y descarte de respuestas con otro *transaction ID*.
@@ -54,10 +54,12 @@ Implementa el protocolo RPC de **Transmission 4.0.x** (`rpc-version` 17, dialect
 - **Selección de archivos y prioridades**: `files-wanted`/`files-unwanted` y `priority-high/normal/low` en `torrent-add` y `torrent-set` (lista vacía = todos los archivos). Las piezas de archivos no deseados no se piden; las de mayor prioridad van primero y, dentro de una prioridad, las más raras. Al completar lo seleccionado el torrent pasa a sembrar (*partial seed*) y vuelve a descargar si se seleccionan más archivos. `percentDone`, `sizeWhenDone`, `leftUntilDone`, `wanted`, `priorities` y `fileStats` reflejan la selección, que se guarda en `state.json`. Los archivos no deseados igual se pre-asignan en disco.
 - **Límites de siembra**: `seedRatioLimit`/`seedRatioLimited` e `idle-seeding-limit`/`idle-seeding-limit-enabled` de sesión, y por torrent `seedRatioMode`/`seedIdleMode` (0 = sesión, 1 = propio, 2 = ilimitado) con sus límites vía `torrent-set`. Al alcanzar el ratio (subido / descargado, o / tamaño si se agregó completo) o el tiempo sin subir datos, el torrent se detiene e informa `isFinished`; iniciarlo a mano desactiva su ratio, como Transmission. `eta` al sembrar indica el tiempo hasta el ratio y `etaIdle` el restante hasta el límite de inactividad.
 - **Cola de descargas y siembra**: `download-queue-enabled`/`size`, `seed-queue-enabled`/`size`, `queue-stalled-enabled`/`minutes`, `torrent-start-now`, `queue-move-top`/`up`/`down`/`bottom` y `queuePosition` en `torrent-set`. Los torrents inactivos (*stalled*) quedan exentos del límite para no bloquear descargas activas.
-- **Blocklist IP & Cifrado MSE/PE**: `blocklist-update` descarga listas P2P/CIDR (incluyendo `.gz`), las persiste en `config/blocklist.bin` y bloquea conexiones entrantes y salientes. El handshake soporta cifrado RC4 + Diffie-Hellman (BEP 0008 / MSE) configurable mediante `encryption` (`tolerated`, `preferred`, `required`).
-- **Gestión avanzada de almacenamiento**: `torrent-set-location` (con `move: true/false`, incluyendo movimiento entre filesystems), `location` en `torrent-set` y `torrent-rename-path` para renombrar archivos o directorios dentro del torrent.
-- **No soportado aún**: `torrent-set`/`torrent-add` rechazan con error los cambios a `labels`, `group`, `bandwidthPriority`, `peer-limit`, `cookies` y `tracker*` (repetir el valor que informa `torrent-get` o enviar una lista vacía se acepta); `group-get` y `group-set` devuelven error; el horario automático del *turtle mode* (`alt-speed-time-*`) no está implementado.
-- **`torrent-search` (extensión propia, no está en el spec de Transmission)**: recibe `{"query": "..."}` y devuelve `results` con `name`, `infoHash`, `magnetLink`, `size`, `seeders`, `leechers`, `category` y `provider`. La búsqueda la resuelven proveedores enchufables (`search.Provider`); el que viene por defecto consulta la API pública de `apibay.org`. Los magnets generados incluyen una lista de trackers públicos.
+- **Blocklist IP & Cifrado MSE/PE**: `blocklist-update` descarga listas P2P/CIDR (incluyendo `.gz`), las persiste en `config/blocklist.bin` y bloquea conexiones entrantes y salientes. El handshake soporta cifrado RC4 + Diffie-Hellman (BEP 0008 / MSE) con sincronización `PadA` (0–512 bytes) configurable mediante `encryption` (`tolerated`, `preferred`, `required`), informando `isEncrypted` por peer en `torrent-get`.
+- **Gestión avanzada de almacenamiento**: `torrent-set-location` (con `move: true/false`, incluyendo movimiento entre filesystems), `location` en `torrent-set` y `torrent-rename-path` (con persistencia de rutas renombradas en `state.json`).
+- **No soportado aún**: `torrent-set`/`torrent-add` rechazan con error los cambios a `labels`, `group`, `bandwidthPriority`, `peer-limit`, `cookies` y `tracker*` (repetir el valor que informa `torrent-get` o enviar una lista vacía se acepta); `group-get` y `group-set` devuelven error; el horario automático del *turtle mode* (`alt-speed-time-*`), `incomplete-dir`, `script-torrent-*`, `lpd-enabled` y `port-forwarding-enabled` no están implementados.
+- **Extensiones propias (fuera del spec de Transmission)**:
+  - `torrent-search`: recibe `{"query": "..."}` y devuelve `results` con `name`, `infoHash`, `magnetLink`, `size`, `seeders`, `leechers`, `category` y `provider` (por defecto consulta `apibay.org` y agrega trackers públicos).
+  - `open-download-dir`: abre el directorio de descargas en el explorador del host (Finder/Explorer/`xdg-open`), o devuelve la ruta e instrucciones si corre dentro de Docker / Linux headless.
 - **Persistencia de Sesión (Resume Data)**: Guardado y recuperación atómica de descargas previas en `config/state.json`. Cada torrent guarda su *bitfield* de piezas verificadas junto con el tamaño y la fecha de modificación de sus archivos; al arrancar se restaura sin re-hashear si los archivos no cambiaron. Si cambiaron (o no hay *bitfield*, o se cortó un chequeo), los datos en disco se re-chequean (SHA-1 por pieza) antes de reanudar, de a un torrent por vez como la cola de verificación de Transmission.
 
 ### 🛡️ Seguridad y Análisis Antivirus (Dual-Layer)
@@ -196,7 +198,11 @@ curl -s -X POST http://127.0.0.1:9091/transmission/rpc \
 ```
 
 ### 3. WebUI
-El daemon sirve un dashboard web embebido en el binario en `http://127.0.0.1:9091/transmission/web/` (también en `/`). Usa la misma autenticación y el mismo token CSRF que el RPC, refresca la lista cada 2 s y permite agregar torrents o magnets, iniciarlos, detenerlos, borrarlos y buscar con `torrent-search`.
+El daemon sirve un dashboard web embebido en el binario en `http://127.0.0.1:9091/transmission/web/` (también en `/`). Usa la misma autenticación y el mismo token CSRF que el RPC, refresca cada 2 s e incluye:
+- Ordenamiento asc/desc por columnas (`Name`, `Status`, `Size`, `Progress`, `Down / Up`, `Peers`, `ETA`), filtros y búsqueda local.
+- **🔍 Web Search** con resultados ordenables (por `Seeds`, `Size`, `Leech`, `Title` y `Category`) y descarga en 1 click.
+- Controles por torrent: iniciar/pausar, mover en cola (`▲`/`▼`), cambiar ubicación (`📁`), renombrar (`✏️`) y eliminar (`🗑️`).
+- Acceso directo a la carpeta de descargas (`📂 Download Dir: ...` en el footer) y modal de **⚙️ Settings** (límites, cola, seguridad/ClamAV, blocklist y cifrado MSE/PE). Soporte de rutas con `~/` en ejecuciones locales.
 
 ### 4. Usar `transmission-remote`
 ```bash
@@ -216,21 +222,31 @@ También podés conectar directamente cualquier cliente como **Transmission Remo
 `get-torrent` incluye un entorno Docker multi-contenedor listo para producción con escaneo antivirus automatizado:
 
 ```bash
-# Iniciar get-torrent y el daemon de ClamAV
-docker compose up -d
+# Construir / reconstruir e iniciar get-torrent y ClamAV
+docker compose up -d --build
 
-# Ver logs en tiempo real
-docker compose logs -f get-torrent
+# Ver logs en tiempo real (esperar a "clamd started" para ClamAV)
+docker compose logs -f
 
-# Detener los servicios
+# Listar los archivos descargados dentro del volumen aislado (desde la carpeta del proyecto)
+docker compose exec get-torrent ls -lh /downloads
+
+# Copiar un archivo verificado (🛡️ Clean) a tu Mac
+docker compose cp get-torrent:/downloads/<archivo> ~/Downloads/
+
+# Alternativa desde cualquier carpeta usando el nombre del contenedor:
+docker exec get-torrent ls -lh /downloads
+docker cp get-torrent:/downloads/<archivo> ~/Downloads/
+
+# Detener los servicios (los archivos en torrent-downloads y ./config persisten)
 docker compose down
 ```
 
 Características del despliegue Docker:
-- **Descargas aisladas y persistentes**: Las descargas se guardan dentro del volumen nombrado `torrent-downloads` (`/downloads`), sin exponer binarios sin analizar en tu carpeta local. Cuando el escaneo marque `🛡️ Clean`, podés copiar archivos a tu Mac con `docker compose cp get-torrent:/downloads/<archivo> ~/Downloads/`.
+- **Descargas aisladas y persistentes**: Las descargas se guardan dentro del volumen nombrado `torrent-downloads` (`/downloads`), sin exponer binarios sin analizar en tu carpeta local. Si `./config/state.json` trae rutas del host (p. ej. `/Users/...`), el daemon las ignora dentro de Docker y mantiene `/downloads`.
 - **Persistencia**: La configuración y estado de reanudación se conservan en `./config`.
 - **Aislamiento**: El daemon corre bajo un usuario no-root (`gettorrent`) en una imagen Alpine minimalista con `no-new-privileges` y `cap_drop: ALL`.
-- **Inspección en red**: `get-torrent` se comunica de forma interna con `clamav:3310` para escanear descargas mediante streaming TCP sin compartir discos físicos.
+- **Inspección en red y Apple Silicon**: `get-torrent` se comunica internamente con `clamav:3310` mediante streaming TCP sin compartir discos físicos (`clamav` usa `platform: linux/amd64` para compatibilidad con Apple Silicon).
 
 ---
 
@@ -294,10 +310,11 @@ Consulta [AGENTS.md](AGENTS.md) para más detalles sobre las reglas del equipo y
 - [x] **Fase 9: Cifrado MSE/PE (BEP 0008)**: Intercambio Diffie-Hellman + RC4 en handshake con modos `tolerated`, `preferred` y `required`.
 - [x] **Fase 10: Gestión Avanzada de Almacenamiento**: `torrent-set-location` (con movimiento entre filesystems), `torrent-rename-path` y controles en WebUI.
 
-### Pendiente para una próxima versión
-- uTP ([BEP 0029](https://www.bittorrent.org/beps/bep_0029.html)).
-- Labels y grupos de ancho de banda (`group-get`, `group-set`).
+### Pendiente para una próxima versión (Backlog opcional)
+- uTP ([BEP 0029](https://www.bittorrent.org/beps/bep_0029.html)), LPD (`lpd-enabled`) y UPnP/NAT-PMP (`port-forwarding-enabled`).
+- Labels y grupos de ancho de banda (`labels`, `group`, `group-get`, `group-set`).
 - Horario automático del *turtle mode* (`alt-speed-time-*`).
+- Directorio temporal `incomplete-dir` y scripts hook (`script-torrent-*`).
 
 ---
 
